@@ -1,11 +1,16 @@
 package com.example.data.remote
 
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import com.squareup.moshi.Moshi
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import retrofit2.http.GET
 import retrofit2.http.Query
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 interface YouTubeApiService {
@@ -45,8 +50,25 @@ interface YouTubeApiService {
     ): SearchListResponse
 
     companion object {
-        fun create(): YouTubeApiService {
+        private const val HEADER_ANDROID_PACKAGE = "X-Android-Package"
+        private const val HEADER_ANDROID_CERT = "X-Android-Cert"
+
+        fun create(context: Context): YouTubeApiService {
+            val appContext = context.applicationContext
+            val packageName = appContext.packageName
+            val certSha1 = getSigningCertSha1(appContext)
+
+            val androidHeaderInterceptor = Interceptor { chain ->
+                val requestBuilder = chain.request().newBuilder()
+                    .header(HEADER_ANDROID_PACKAGE, packageName)
+                if (!certSha1.isNullOrBlank()) {
+                    requestBuilder.header(HEADER_ANDROID_CERT, certSha1)
+                }
+                chain.proceed(requestBuilder.build())
+            }
+
             val client = OkHttpClient.Builder()
+                .addInterceptor(androidHeaderInterceptor)
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(20, TimeUnit.SECONDS)
                 .build()
@@ -59,6 +81,52 @@ interface YouTubeApiService {
                 .addConverterFactory(MoshiConverterFactory.create(moshi))
                 .build()
                 .create(YouTubeApiService::class.java)
+        }
+
+        private fun getSigningCertSha1(context: Context): String? {
+            return try {
+                val pm = context.packageManager
+                val certBytes: ByteArray? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        pm.getPackageInfo(
+                            context.packageName,
+                            PackageManager.PackageInfoFlags.of(
+                                PackageManager.GET_SIGNING_CERTIFICATES.toLong()
+                            )
+                        )
+                    } else {
+                        @Suppress("DEPRECATION")
+                        pm.getPackageInfo(
+                            context.packageName,
+                            PackageManager.GET_SIGNING_CERTIFICATES
+                        )
+                    }
+                    val signingInfo = packageInfo.signingInfo
+                    val signatures = when {
+                        signingInfo == null -> null
+                        signingInfo.hasMultipleSigners() -> signingInfo.apkContentsSigners
+                        else -> signingInfo.signingCertificateHistory
+                    }
+                    signatures?.firstOrNull()?.toByteArray()
+                } else {
+                    @Suppress("DEPRECATION")
+                    val packageInfo = pm.getPackageInfo(
+                        context.packageName,
+                        PackageManager.GET_SIGNATURES
+                    )
+                    @Suppress("DEPRECATION")
+                    packageInfo.signatures?.firstOrNull()?.toByteArray()
+                }
+
+                if (certBytes == null) {
+                    null
+                } else {
+                    val digest = MessageDigest.getInstance("SHA-1").digest(certBytes)
+                    digest.joinToString(separator = "") { byte -> "%02X".format(byte) }
+                }
+            } catch (_: Exception) {
+                null
+            }
         }
     }
 }

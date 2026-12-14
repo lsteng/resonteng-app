@@ -17,7 +17,7 @@ class MainActivity : ComponentActivity() {
     private val repository: VideoRepository by lazy {
         val db = AppDatabase.getInstance(applicationContext)
         VideoRepository(
-            apiService = YouTubeApiService.create(),
+            apiService = YouTubeApiService.create(applicationContext),
             progressDao = db.playbackProgressDao(),
             bookmarkDao = db.bookmarkDao()
         )
