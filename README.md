@@ -1,11 +1,140 @@
-<div align="center">
+# ResonTeng 聽書
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+專為 YouTube 頻道 **[ResonTeng](https://www.youtube.com/@resonteng)** 打造的睡前中文聽書 Android App。以低亮度暖琥珀深色介面、大字排版、章節跳轉、睡前定時與自動續播為核心，設計符合 Google Play 與 YouTube API 服務條款，且完全不收集個人資料、不需登入。
 
-  <h1>Built with AI Studio</h2>
+---
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## 主要功能
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+1. **聽書首頁（YouTube Data API v3）**
+   - 自動取得 ResonTeng 頻道（Channel ID：`UCpbZZWv8RJ1Q1vzYHvR_Oug`）最新說書影片（縮圖、標題、發布日期、觀看數、片長、章節數）。
+   - 支援**下拉更新**、分頁載入更多，以及**即時本地過濾 + 頻道遠端搜尋**。
+   - **「繼續聽」橫向區塊**：自動呈現最近收聽的影片與剩餘時間，一鍵從上次聽到處續播。
+2. **播放頁與章節導覽**
+   - 採用官方 YouTube IFrame Player API 封裝播放器（`android-youtube-player`），**不抓取網頁、不下載也不快取音訊**。
+   - 自動解析說明欄章節時間戳（支援 `00:00 標題`、`[02:15] 標題`、`02:15 - 標題`、`1:02:30 標題` 等常見格式），高亮目前播放章節，點擊即可即時跳轉。
+   - 內建睡前大按鈕（倒轉 15 秒 / 播放暫停 / 快轉 15 秒）。
+3. **睡前定時**
+   - 提供 **15 / 30 / 45 / 60 分鐘** 快捷定時與即時倒數顯示。
+   - 到時自動暫停 YouTube 播放器並儲存精確播放秒數。
+4. **自動續播 & 本機我的書單**
+   - 使用 Android **Room** 本機資料庫記錄每支影片的播放秒數與「我的書單」收藏清單。
+   - 資料完全留在使用者裝置本機，**無帳號、無登入、不追蹤、不回傳個人資料**。
+5. **睡前低亮度深色設計**
+   - 採用低藍光深曜石底色（`#0E0D0C`）搭配暖燭光琥珀點綴（`#E2AD6C`）與放大行高字體，減少夜間閱讀刺眼感。
+   - 支援響應式排版（手機底部導覽列 / 平板側邊導覽列與左右雙欄播放頁）。
 
-</div>
+---
+
+## 政策與合規設計
+
+- **符合 YouTube API 服務條款**：透過官方 YouTube Data API v3 讀取公開中繼資料，並透過官方 YouTube IFrame Player 嵌入播放，畫面保持可見，不提供背景純音訊抽取、不下載或快取任何音訊/視訊檔案。
+- **符合 Google Play 隱私政策**：僅申請基本網路權限（`INTERNET`、`ACCESS_NETWORK_STATE`），不收集、不儲存任何使用者個人識別資料（PII）。
+
+---
+
+## YouTube Data API v3 金鑰申請與設定
+
+本專案透過 **Secrets Gradle Plugin** 在編譯時期讀取 `.env` 檔案中的 `YOUTUBE_API_KEY`（不會寫死於程式碼中，`.env` 亦已列入 `.gitignore`）。
+
+### 步驟一：申請 YouTube Data API v3 金鑰
+1. 前往 [Google Cloud Console](https://console.cloud.google.com/) 並建立新專案（或選擇既有專案）。
+2. 在左側選單前往 **「API 和服務」 → 「程式庫」**，搜尋 **`YouTube Data API v3`** 並點擊 **「啟用」**。
+3. 前往 **「API 和服務」 → 「憑證」**，點擊 **「建立憑證」 → 「API 金鑰」**。
+4. **強烈建議設定金鑰限制**以保護配額：
+   - **應用程式限制**：選擇「Android 應用程式」，填入本 App 的套件名稱（`applicationId`）與你的簽章憑證 SHA-1 指紋。
+   - **API 限制**：僅勾選 **`YouTube Data API v3`**。
+
+### 步驟二：填入 API 金鑰
+
+- **在 Google AI Studio 中**：
+  直接打開右側 **Secrets 面板**，新增鍵值 `YOUTUBE_API_KEY` 並貼上你的 API 金鑰即可。
+- **在本地 Android Studio / GitHub 開發環境中**：
+  1. 在專案根目錄複製 `.env.example` 為 `.env`：
+     ```bash
+     cp .env.example .env
+     ```
+  2. 編輯 `.env`，填入你的真實金鑰：
+     ```properties
+     YOUTUBE_API_KEY=AIzaSy你的真實金鑰...
+     ```
+  3. **請勿將 `.env` 提交到 GitHub**（`.gitignore` 已預設忽略 `.env`）。
+
+> **安全提醒**：公開發行上架前，請務必於 Google Cloud Console 為 API 金鑰設定 Android 套件名稱 + SHA-1 限制與每日配額上限；若希望完全避免金鑰包含於 APK 中，建議改用後端 Proxy（例如 Cloud Functions / Cloud Run）代為呼叫 YouTube Data API v3。
+
+---
+
+## 建置與執行步驟
+
+### 環境需求
+- Android Studio Ladybug / Meerkat 或更新版本
+- JDK 11 以上
+- Android SDK API 36（`minSdk = 24`、`targetSdk = 36`）
+
+### 建置指令
+```bash
+# 1. 設定 .env（填入 YOUTUBE_API_KEY）
+cp .env.example .env
+
+# 2. 執行單元測試（章節解析與格式工具）
+./gradlew :app:testDebugUnitTest
+
+# 3. 建置 Debug APK
+./gradlew :app:assembleDebug
+
+# 4. 上架 Google Play 前建置 Release AAB（需先設定正式簽章環境變數）
+./gradlew :app:bundleRelease
+```
+
+---
+
+## 專案結構
+
+```text
+app/src/main/java/com/example/
+├── MainActivity.kt                        # 單一 Activity 入口，啟用深色 Edge-to-Edge
+├── data/
+│   ├── local/
+│   │   ├── AppDatabase.kt                 # Room 本機資料庫（僅存播放進度與書單中繼資料）
+│   │   ├── dao/
+│   │   │   ├── BookmarkDao.kt             # 我的書單 DAO
+│   │   │   └── PlaybackProgressDao.kt     # 續播進度 DAO
+│   │   └── entity/
+│   │       ├── BookmarkEntity.kt
+│   │       └── PlaybackProgressEntity.kt
+│   ├── model/
+│   │   └── VideoItem.kt                   # VideoItem / Chapter / ContinueListeningItem
+│   ├── remote/
+│   │   ├── YouTubeApiService.kt           # Retrofit YouTube Data API v3 介面
+│   │   ├── YouTubeConfig.kt               # 頻道常數與 BuildConfig 金鑰讀取
+│   │   └── YouTubeDtos.kt                 # Moshi JSON 資料模型
+│   ├── repository/
+│   │   └── VideoRepository.kt             # 協調 API、Room 與記憶體快取
+│   └── util/
+│       ├── ChapterParser.kt               # 說明欄章節時間戳解析器
+│       └── Formatters.kt                  # 繁中觀看數、日期、ISO-8601 時長格式化
+└── ui/
+    ├── components/
+    │   └── EpisodeComponents.kt           # 繼續聽卡片、說書卡片、金鑰提示與錯誤元件
+    ├── navigation/
+    │   └── ResonTengApp.kt                # Navigation Compose 與響應式導覽列
+    ├── screens/
+    │   ├── HomeScreen.kt                  # 首頁（搜尋、下拉更新、繼續聽、最新說書）
+    │   ├── BooklistScreen.kt              # 我的書單（本機收藏）
+    │   └── PlayerScreen.kt                # 官方 YouTube 播放器、章節跳轉、睡前定時
+    ├── theme/
+    │   ├── Color.kt                       # 睡前低亮度暖琥珀配色
+    │   ├── Theme.kt                       # Material 3 深色主題
+    │   └── Type.kt                        # 大字行高排版（Lora + JetBrains Mono）
+    └── viewmodel/
+        ├── HomeViewModel.kt
+        ├── BooklistViewModel.kt
+        └── PlayerViewModel.kt
+```
+
+---
+
+## 維護備忘
+
+- **更換或新增頻道**：修改 `data/remote/YouTubeConfig.kt` 中的 `CHANNEL_ID` 與 `FALLBACK_UPLOADS_PLAYLIST_ID`。
+- **正式上架套件名稱**：上架 Google Play 前，可在 `app/build.gradle.kts` 將 `applicationId` 調整為你的專屬網域（例如 `com.resonteng.audiobook`），並同步更新 Google Cloud Console 的 API 金鑰 Android 限制設定。

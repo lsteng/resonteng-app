@@ -1,0 +1,59 @@
+<resources>
+    <string name="app_name">ResonTeng 聽書</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">聽書首頁</string>
+    <string name="nav_booklist">我的書單</string>
+
+    <!-- Home -->
+    <string name="home_subtitle">深夜說書・靜心聆聽</string>
+    <string name="home_search_placeholder">搜尋書名、作者或關鍵字…</string>
+    <string name="home_search_clear">清除搜尋</string>
+    <string name="home_search_channel_button">在頻道中搜尋</string>
+    <string name="home_continue_listening">繼續聽</string>
+    <string name="home_latest_episodes">最新說書</string>
+    <string name="home_search_results">搜尋結果</string>
+    <string name="home_load_more">載入更多說書</string>
+    <string name="home_loading">正在載入頻道說書…</string>
+    <string name="home_no_search_results">找不到符合的說書影片</string>
+    <string name="home_no_search_results_hint">換個關鍵字試試，或點擊上方按鈕在整個頻道搜尋。</string>
+    <string name="home_retry">重新整理</string>
+    <string name="home_missing_key_title">尚未設定 YouTube API 金鑰</string>
+    <string name="home_missing_key_body">請在 AI Studio 的 Secrets 面板（或本機 .env 檔案）中填入 YOUTUBE_API_KEY，即可讀取 ResonTeng 頻道的最新說書與章節資料。</string>
+    <string name="home_error_title">暫時無法載入頻道影片</string>
+
+    <!-- Booklist -->
+    <string name="booklist_title">我的書單</string>
+    <string name="booklist_subtitle">收藏於本機，不收集任何個人資料</string>
+    <string name="booklist_count_format">共收藏 %1$d 集</string>
+    <string name="booklist_empty_title">書單還是空的</string>
+    <string name="booklist_empty_hint">在首頁或播放頁點擊書籤圖示，即可把喜歡的說書收進深夜書單，隨時重溫。</string>
+    <string name="booklist_removed_snackbar">已從我的書單移除</string>
+    <string name="booklist_added_snackbar">已加入我的書單</string>
+    <string name="booklist_undo">復原</string>
+
+    <!-- Player -->
+    <string name="player_back">返回</string>
+    <string name="player_bookmark_add">加入書單</string>
+    <string name="player_bookmark_remove">移出書單</string>
+    <string name="player_sleep_timer">睡前定時</string>
+    <string name="player_sleep_timer_off">關閉定時</string>
+    <string name="player_sleep_timer_title">設定睡前定時</string>
+    <string name="player_sleep_timer_subtitle">時間一到將自動暫停播放並記住進度</string>
+    <string name="player_sleep_timer_remaining">定時暫停：%1$s</string>
+    <string name="player_sleep_timer_expired">晚安，睡前定時已到並自動暫停播放</string>
+    <string name="player_rewind_15">倒轉 15 秒</string>
+    <string name="player_forward_15">快轉 15 秒</string>
+    <string name="player_play">播放</string>
+    <string name="player_pause">暫停</string>
+    <string name="player_chapters_title">章節導覽</string>
+    <string name="player_chapters_count_format">%1$d 個章節</string>
+    <string name="player_no_chapters_title">影片簡介</string>
+    <string name="player_no_chapters_hint">此支影片說明欄未包含章節時間戳</string>
+    <string name="player_resumed_hint">已從上次聽到處 %1$s 繼續播放</string>
+    <string name="player_open_youtube">在 YouTube 開啟</string>
+    <string name="player_embed_error">播放器暫時無法載入此影片，請確認網路連線或稍後重試。</string>
+    <string name="player_minute_option">%1$d 分鐘</string>
+    <string name="player_remaining_format">剩餘 %1$s</string>
+    <string name="player_completed_badge">已聽完</string>
+</resources>
