@@ -138,3 +138,9 @@ app/src/main/java/com/example/
 
 - **更換或新增頻道**：修改 `data/remote/YouTubeConfig.kt` 中的 `CHANNEL_ID` 與 `FALLBACK_UPLOADS_PLAYLIST_ID`。
 - **正式上架套件名稱**：上架 Google Play 前，可在 `app/build.gradle.kts` 將 `applicationId` 調整為你的專屬網域（例如 `com.resonteng.audiobook`），並同步更新 Google Cloud Console 的 API 金鑰 Android 限制設定。
+
+## 開源授權
+
+本專案以 [MIT License](LICENSE) 開源。第三方內容（影片等）之權利歸原權利人所有，不在本授權範圍內。
+
+隱私權政策請見 [PRIVACY.md](PRIVACY.md)。
