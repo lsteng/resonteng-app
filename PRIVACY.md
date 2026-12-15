@@ -12,5 +12,4 @@
 
 ## 聯絡方式
 
-如有隱私權相關問題，請透過 GitHub 專案 Issues 聯絡：https://github.com/lsteng/resonteng-app/issues
-
+如有隱私權相關問題，請聯絡 reson.teng@gmail.com，或透過 GitHub 專案 Issues：https://github.com/lsteng/resonteng-app/issues
