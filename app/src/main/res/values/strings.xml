@@ -56,4 +56,11 @@
     <string name="player_minute_option">%1$d 分鐘</string>
     <string name="player_remaining_format">剩餘 %1$s</string>
     <string name="player_completed_badge">已聽完</string>
+
+    <!-- Adaptive Dual-Pane & TV -->
+    <string name="detail_empty_title">從左側挑選一集說書</string>
+    <string name="detail_empty_hint">選擇任一說書影片後，右側將立即載入官方 YouTube 播放器、章節清單與睡前定時控制。</string>
+    <string name="detail_resume_latest">從上次繼續聽</string>
+    <string name="detail_play_latest">收聽最新一集</string>
+    <string name="tv_mode_badge">TV 模式</string>
 </resources>

@@ -3,6 +3,8 @@ package com.example.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,8 +20,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -38,15 +43,14 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -54,50 +58,108 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.model.VideoItem
+import com.example.ui.adaptive.LocalAdaptiveSpec
 import com.example.ui.components.ContinueListeningCard
 import com.example.ui.components.EpisodeCard
 import com.example.ui.components.ErrorBannerCard
 import com.example.ui.components.MissingApiKeyCard
+import com.example.ui.components.adaptiveFocusRing
+import com.example.ui.viewmodel.HomeUiState
 import com.example.ui.viewmodel.HomeViewModel
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     viewModel: HomeViewModel,
     onVideoClick: (String) -> Unit,
     onBookmarkToggled: (VideoItem, Boolean) -> Unit,
+    selectedVideoId: String? = null,
+    listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    HomeScreenContent(
+        uiState = uiState,
+        selectedVideoId = selectedVideoId,
+        listState = listState,
+        onRefresh = { viewModel.refresh() },
+        onRetryInitial = { viewModel.loadInitialVideos() },
+        onSearchQueryChange = { viewModel.updateSearchQuery(it) },
+        onClearSearch = { viewModel.clearSearch() },
+        onSubmitRemoteSearch = { viewModel.submitRemoteSearch() },
+        onLoadMore = { viewModel.loadMore() },
+        onVideoClick = onVideoClick,
+        onBookmarkClick = { video ->
+            viewModel.toggleBookmark(video) { nowBookmarked ->
+                onBookmarkToggled(video, nowBookmarked)
+            }
+        },
+        modifier = modifier
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeScreenContent(
+    uiState: HomeUiState,
+    selectedVideoId: String?,
+    listState: LazyListState,
+    onRefresh: () -> Unit,
+    onRetryInitial: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onClearSearch: () -> Unit,
+    onSubmitRemoteSearch: () -> Unit,
+    onLoadMore: () -> Unit,
+    onVideoClick: (String) -> Unit,
+    onBookmarkClick: (VideoItem) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val adaptiveSpec = LocalAdaptiveSpec.current
     val pullToRefreshState = rememberPullToRefreshState()
     val keyboardController = LocalSoftwareKeyboardController.current
+    val horizontalPad = if (adaptiveSpec.showTwoPane) 16.dp else 20.dp
+    val clearInteraction = remember { MutableInteractionSource() }
+    val remoteSearchInteraction = remember { MutableInteractionSource() }
+    val loadMoreInteraction = remember { MutableInteractionSource() }
 
     PullToRefreshBox(
         isRefreshing = uiState.isRefreshing,
-        onRefresh = { viewModel.refresh() },
+        onRefresh = onRefresh,
         state = pullToRefreshState,
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .focusGroup()
     ) {
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.TopCenter
         ) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 760.dp)
+                    .then(
+                        if (adaptiveSpec.showTwoPane) {
+                            Modifier
+                        } else {
+                            Modifier.widthIn(max = 760.dp)
+                        }
+                    )
                     .testTag("home_episode_list"),
                 contentPadding = PaddingValues(bottom = 32.dp)
             ) {
-                // Midnight Study Hero Header
+                // Midnight Study Hero Header (compact on dual-pane / short landscape / TV)
                 item(key = "hero_header") {
-                    MidnightStudyHeader()
+                    MidnightStudyHeader(
+                        compact = adaptiveSpec.showTwoPane || adaptiveSpec.isShortWindow,
+                        isTv = adaptiveSpec.isTv
+                    )
                 }
 
                 // Search Bar
@@ -105,11 +167,11 @@ fun HomeScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 10.dp)
+                            .padding(horizontal = horizontalPad, vertical = 10.dp)
                     ) {
                         OutlinedTextField(
                             value = uiState.searchQuery,
-                            onValueChange = { viewModel.updateSearchQuery(it) },
+                            onValueChange = onSearchQueryChange,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("home_search_input"),
@@ -117,7 +179,9 @@ fun HomeScreen(
                                 Text(
                                     text = stringResource(R.string.home_search_placeholder),
                                     style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             },
                             leadingIcon = {
@@ -130,9 +194,11 @@ fun HomeScreen(
                             trailingIcon = {
                                 if (uiState.searchQuery.isNotEmpty()) {
                                     IconButton(
-                                        onClick = { viewModel.clearSearch() },
+                                        onClick = onClearSearch,
+                                        interactionSource = clearInteraction,
                                         modifier = Modifier
-                                            .minimumInteractiveComponentSize()
+                                            .size(adaptiveSpec.minInteractiveSize)
+                                            .adaptiveFocusRing(CircleShape, clearInteraction)
                                             .testTag("home_search_clear_button")
                                     ) {
                                         Icon(
@@ -151,7 +217,7 @@ fun HomeScreen(
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                                 unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                                focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                                focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
                                 unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
                                 cursorColor = MaterialTheme.colorScheme.primary
                             ),
@@ -159,7 +225,7 @@ fun HomeScreen(
                             keyboardActions = KeyboardActions(
                                 onSearch = {
                                     keyboardController?.hide()
-                                    viewModel.submitRemoteSearch()
+                                    onSubmitRemoteSearch()
                                 }
                             )
                         )
@@ -183,12 +249,14 @@ fun HomeScreen(
                                 OutlinedButton(
                                     onClick = {
                                         keyboardController?.hide()
-                                        viewModel.submitRemoteSearch()
+                                        onSubmitRemoteSearch()
                                     },
                                     enabled = !uiState.isSearchingRemote,
+                                    interactionSource = remoteSearchInteraction,
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier
-                                        .minimumInteractiveComponentSize()
+                                        .height(adaptiveSpec.minInteractiveSize)
+                                        .adaptiveFocusRing(RoundedCornerShape(12.dp), remoteSearchInteraction)
                                         .testTag("home_remote_search_button")
                                 ) {
                                     Icon(
@@ -213,7 +281,7 @@ fun HomeScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 12.dp, bottom = 16.dp)
+                                .padding(top = 8.dp, bottom = 14.dp)
                         ) {
                             SectionTitleRow(
                                 title = stringResource(R.string.home_continue_listening),
@@ -225,12 +293,12 @@ fun HomeScreen(
                                         modifier = Modifier.size(22.dp)
                                     )
                                 },
-                                modifier = Modifier.padding(horizontal = 20.dp)
+                                modifier = Modifier.padding(horizontal = horizontalPad)
                             )
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
                             LazyRow(
-                                contentPadding = PaddingValues(horizontal = 20.dp),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                contentPadding = PaddingValues(horizontal = horizontalPad),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 modifier = Modifier.testTag("continue_listening_row")
                             ) {
                                 items(
@@ -239,6 +307,7 @@ fun HomeScreen(
                                 ) { item ->
                                     ContinueListeningCard(
                                         item = item,
+                                        isSelected = adaptiveSpec.showTwoPane && selectedVideoId == item.video.videoId,
                                         onClick = { onVideoClick(item.video.videoId) }
                                     )
                                 }
@@ -251,8 +320,8 @@ fun HomeScreen(
                 if (uiState.isMissingApiKey) {
                     item(key = "missing_api_key") {
                         MissingApiKeyCard(
-                            onRetry = { viewModel.loadInitialVideos() },
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                            onRetry = onRetryInitial,
+                            modifier = Modifier.padding(horizontal = horizontalPad, vertical = 12.dp)
                         )
                     }
                 }
@@ -261,9 +330,9 @@ fun HomeScreen(
                 if (uiState.errorMessage != null && !uiState.isMissingApiKey) {
                     item(key = "error_banner") {
                         ErrorBannerCard(
-                            message = uiState.errorMessage!!,
-                            onRetry = { viewModel.refresh() },
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+                            message = uiState.errorMessage,
+                            onRetry = onRefresh,
+                            modifier = Modifier.padding(horizontal = horizontalPad, vertical = 10.dp)
                         )
                     }
                 }
@@ -307,10 +376,10 @@ fun HomeScreen(
                                 )
                             },
                             modifier = Modifier.padding(
-                                start = 20.dp,
-                                end = 20.dp,
-                                top = 12.dp,
-                                bottom = 12.dp
+                                start = horizontalPad,
+                                end = horizontalPad,
+                                top = 10.dp,
+                                bottom = 10.dp
                             )
                         )
                     }
@@ -357,13 +426,14 @@ fun HomeScreen(
                         video = video,
                         isBookmarked = uiState.bookmarkedIds.contains(video.videoId),
                         progress = uiState.progressMap[video.videoId],
+                        isSelected = adaptiveSpec.showTwoPane && selectedVideoId == video.videoId,
+                        compactHorizontal = adaptiveSpec.showTwoPane,
                         onClick = { onVideoClick(video.videoId) },
-                        onBookmarkClick = {
-                            viewModel.toggleBookmark(video) { nowBookmarked ->
-                                onBookmarkToggled(video, nowBookmarked)
-                            }
-                        },
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                        onBookmarkClick = { onBookmarkClick(video) },
+                        modifier = Modifier.padding(
+                            horizontal = horizontalPad,
+                            vertical = if (adaptiveSpec.showTwoPane) 6.dp else 8.dp
+                        )
                     )
                 }
 
@@ -373,7 +443,7 @@ fun HomeScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 16.dp),
+                                .padding(horizontal = horizontalPad, vertical = 16.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             if (uiState.isLoadingMore) {
@@ -384,11 +454,13 @@ fun HomeScreen(
                                 )
                             } else {
                                 OutlinedButton(
-                                    onClick = { viewModel.loadMore() },
+                                    onClick = onLoadMore,
+                                    interactionSource = loadMoreInteraction,
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(52.dp)
+                                        .height(adaptiveSpec.minInteractiveSize)
+                                        .adaptiveFocusRing(RoundedCornerShape(14.dp), loadMoreInteraction)
                                         .testTag("home_load_more_button")
                                 ) {
                                     Text(
@@ -406,11 +478,19 @@ fun HomeScreen(
 }
 
 @Composable
-private fun MidnightStudyHeader() {
+private fun MidnightStudyHeader(
+    compact: Boolean,
+    isTv: Boolean
+) {
+    val headerHeight = when {
+        isTv -> 112.dp
+        compact -> 118.dp
+        else -> 176.dp
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(176.dp)
+            .height(headerHeight)
     ) {
         Image(
             painter = painterResource(id = R.drawable.img_midnight_study_banner_1797258194303),
@@ -420,7 +500,6 @@ private fun MidnightStudyHeader() {
             modifier = Modifier.fillMaxSize()
         )
 
-        // Seamless vertical & horizontal fade into midnight obsidian background
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -428,7 +507,7 @@ private fun MidnightStudyHeader() {
                     Brush.verticalGradient(
                         colors = listOf(
                             MaterialTheme.colorScheme.background.copy(alpha = 0.35f),
-                            MaterialTheme.colorScheme.background.copy(alpha = 0.65f),
+                            MaterialTheme.colorScheme.background.copy(alpha = 0.68f),
                             MaterialTheme.colorScheme.background
                         )
                     )
@@ -438,32 +517,58 @@ private fun MidnightStudyHeader() {
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .statusBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp)
+                .then(if (isTv) Modifier else Modifier.statusBarsPadding())
+                .padding(horizontal = if (compact) 16.dp else 20.dp, vertical = if (compact) 10.dp else 14.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = "@resonteng",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                ) {
+                    Text(
+                        text = "@resonteng",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+                if (isTv) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.9f)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.tv_mode_badge),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(if (compact) 4.dp else 8.dp))
             Text(
                 text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.displaySmall,
-                color = MaterialTheme.colorScheme.onBackground
+                style = if (compact && !isTv) {
+                    MaterialTheme.typography.headlineMedium
+                } else {
+                    MaterialTheme.typography.displaySmall
+                },
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = stringResource(R.string.home_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (!compact) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = stringResource(R.string.home_subtitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
@@ -483,7 +588,9 @@ private fun SectionTitleRow(
         Text(
             text = title,
             style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onBackground
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
