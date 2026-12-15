@@ -1,5 +1,7 @@
 # ResonTeng 聽書
 
+[Google Play](https://play.google.com/store/apps/details?id=com.aistudio.resonteng.kxmzqr) · [GitHub](https://github.com/lsteng/resonteng-app) · [YouTube](https://www.youtube.com/@resonteng) · [MIT License](LICENSE)
+
 專為 YouTube 頻道 **[ResonTeng](https://www.youtube.com/@resonteng)** 打造的睡前中文聽書 Android App。以低亮度暖琥珀深色介面、大字排版、章節跳轉、睡前定時與自動續播為核心，設計符合 Google Play 與 YouTube API 服務條款，且完全不收集個人資料、不需登入。
 
 ---
