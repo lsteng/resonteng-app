@@ -63,4 +63,7 @@
     <string name="detail_resume_latest">從上次繼續聽</string>
     <string name="detail_play_latest">收聽最新一集</string>
     <string name="tv_mode_badge">TV 模式</string>
+    <string name="player_prev_chapter">上一章</string>
+    <string name="player_next_chapter">下一章</string>
+    <string name="player_bookmarked_label">已收藏</string>
 </resources>

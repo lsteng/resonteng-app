@@ -62,6 +62,7 @@ fun ContinueListeningCard(
     item: ContinueListeningItem,
     onClick: () -> Unit,
     isSelected: Boolean = false,
+    onFocused: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val adaptiveSpec = LocalAdaptiveSpec.current
@@ -78,7 +79,8 @@ fun ContinueListeningCard(
             .adaptiveInteractiveCard(
                 shape = cardShape,
                 onClick = onClick,
-                selected = isSelected
+                selected = isSelected,
+                onFocused = onFocused
             )
             .testTag("continue_card_${item.video.videoId}"),
         shape = cardShape,
@@ -216,6 +218,7 @@ fun EpisodeCard(
     onBookmarkClick: () -> Unit,
     isSelected: Boolean = false,
     compactHorizontal: Boolean = false,
+    onFocused: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val adaptiveSpec = LocalAdaptiveSpec.current
@@ -233,7 +236,8 @@ fun EpisodeCard(
             .adaptiveInteractiveCard(
                 shape = cardShape,
                 onClick = onClick,
-                selected = isSelected
+                selected = isSelected,
+                onFocused = onFocused
             )
             .testTag("episode_card_${video.videoId}"),
         shape = cardShape,
@@ -254,6 +258,9 @@ fun EpisodeCard(
         )
     ) {
         if (compactHorizontal) {
+            // Dual-Pane / TV atomic row card: no nested focusable child so D-pad Left/Right
+            // transitions cleanly between NavigationRail <-> Episode List <-> Player Controls.
+            // Bookmark toggle lives prominently in the Right Player Controls bar.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -412,29 +419,19 @@ fun EpisodeCard(
                     }
                 }
 
-                IconButton(
-                    onClick = onBookmarkClick,
-                    interactionSource = bookmarkInteraction,
-                    modifier = Modifier
-                        .size(adaptiveSpec.minInteractiveSize)
-                        .adaptiveFocusRing(CircleShape, bookmarkInteraction)
-                        .testTag("bookmark_button_${video.videoId}")
-                ) {
+                if (isBookmarked) {
                     Icon(
-                        imageVector = if (isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                        contentDescription = stringResource(
-                            if (isBookmarked) R.string.player_bookmark_remove else R.string.player_bookmark_add
-                        ),
-                        tint = if (isBookmarked) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.size(if (adaptiveSpec.isTv) 28.dp else 24.dp)
+                        imageVector = Icons.Filled.Bookmark,
+                        contentDescription = stringResource(R.string.player_bookmark_remove),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .padding(end = 4.dp)
+                            .size(22.dp)
                     )
                 }
             }
         } else {
+            // Compact single-pane phone card — unchanged touch layout with bookmark button
             Column {
                 Box(
                     modifier = Modifier
@@ -535,11 +532,7 @@ fun EpisodeCard(
                     ) {
                         Text(
                             text = video.title,
-                            style = if (adaptiveSpec.isTv) {
-                                MaterialTheme.typography.titleLarge
-                            } else {
-                                MaterialTheme.typography.titleMedium
-                            },
+                            style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
@@ -615,6 +608,7 @@ fun EpisodeCard(
 @Composable
 fun MissingApiKeyCard(
     onRetry: () -> Unit,
+    retryButtonModifier: Modifier = Modifier,
     modifier: Modifier = Modifier
 ) {
     val adaptiveSpec = LocalAdaptiveSpec.current
@@ -686,7 +680,7 @@ fun MissingApiKeyCard(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary
                 ),
-                modifier = Modifier
+                modifier = retryButtonModifier
                     .height(adaptiveSpec.minInteractiveSize)
                     .adaptiveFocusRing(RoundedCornerShape(24.dp), retryInteraction)
                     .testTag("retry_after_key_button")
@@ -710,6 +704,7 @@ fun MissingApiKeyCard(
 fun ErrorBannerCard(
     message: String,
     onRetry: () -> Unit,
+    retryButtonModifier: Modifier = Modifier,
     modifier: Modifier = Modifier
 ) {
     val adaptiveSpec = LocalAdaptiveSpec.current
@@ -757,7 +752,7 @@ fun ErrorBannerCard(
                     containerColor = MaterialTheme.colorScheme.error,
                     contentColor = MaterialTheme.colorScheme.onError
                 ),
-                modifier = Modifier
+                modifier = retryButtonModifier
                     .height(adaptiveSpec.minInteractiveSize)
                     .adaptiveFocusRing(RoundedCornerShape(24.dp), retryInteraction)
                     .testTag("error_retry_button")

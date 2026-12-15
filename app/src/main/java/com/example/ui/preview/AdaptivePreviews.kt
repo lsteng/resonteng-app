@@ -169,8 +169,13 @@ private fun AdaptivePreviewHost(
         isTv = isTv
     )
 
+    val focusCoordinator = com.example.ui.adaptive.rememberDualPaneFocusCoordinator()
+
     ResonTengTheme {
-        CompositionLocalProvider(LocalAdaptiveSpec provides spec) {
+        CompositionLocalProvider(
+            LocalAdaptiveSpec provides spec,
+            com.example.ui.adaptive.LocalDualPaneFocus provides focusCoordinator
+        ) {
             AdaptiveShellScaffold(
                 adaptiveSpec = spec,
                 activeTab = AppTab.HOME,
@@ -201,6 +206,8 @@ private fun AdaptivePreviewHost(
                         onRewind15 = {},
                         onPlayPause = {},
                         onForward15 = {},
+                        onPreviousChapter = {},
+                        onNextChapter = {},
                         onChapterClick = {},
                         onOpenInYouTube = {},
                         playerSlot = { PreviewYouTubePlayerSurface(it) }

@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.view.ViewGroup
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -48,6 +50,8 @@ import androidx.compose.material.icons.outlined.Forward10
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Replay10
+import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.TimerOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -75,10 +79,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -101,7 +113,10 @@ import com.example.data.model.Chapter
 import com.example.data.model.ContinueListeningItem
 import com.example.data.model.VideoItem
 import com.example.data.util.Formatters
+import com.example.ui.adaptive.FocusZone
 import com.example.ui.adaptive.LocalAdaptiveSpec
+import com.example.ui.adaptive.LocalDualPaneFocus
+import com.example.ui.adaptive.safeRequestFocus
 import com.example.ui.components.adaptiveFocusRing
 import com.example.ui.components.adaptiveInteractiveCard
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -112,6 +127,7 @@ import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.AbstractYouTubePlayerListener
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.options.IFramePlayerOptions
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.views.YouTubePlayerView
+import kotlinx.coroutines.launch
 
 private val SLEEP_TIMER_PRESETS = listOf(15, 30, 45, 60)
 
@@ -121,10 +137,12 @@ fun PlayerScreen(
     showBackButton: Boolean,
     onBackClick: () -> Unit,
     onBookmarkToggled: (Boolean) -> Unit,
+    onRequestReturnToList: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val focusCoordinator = LocalDualPaneFocus.current
 
     var youTubePlayerRef by remember { mutableStateOf<YouTubePlayer?>(null) }
     var lastLoadedGeneration by remember { mutableIntStateOf(-1) }
@@ -190,6 +208,30 @@ fun PlayerScreen(
         viewModel.onChapterSelected(target)
     }
 
+    val handlePreviousChapter = {
+        val chapters = uiState.video?.chapters.orEmpty()
+        if (chapters.isNotEmpty()) {
+            val currentIdx = uiState.activeChapterIndex.coerceAtLeast(0)
+            val prevIdx = (currentIdx - 1).coerceAtLeast(0)
+            val target = chapters[prevIdx].startSeconds
+            youTubePlayerRef?.seekTo(target.toFloat())
+            youTubePlayerRef?.play()
+            viewModel.onChapterSelected(target)
+        }
+    }
+
+    val handleNextChapter = {
+        val chapters = uiState.video?.chapters.orEmpty()
+        if (chapters.isNotEmpty()) {
+            val currentIdx = uiState.activeChapterIndex.coerceAtLeast(0)
+            val nextIdx = (currentIdx + 1).coerceAtMost(chapters.lastIndex)
+            val target = chapters[nextIdx].startSeconds
+            youTubePlayerRef?.seekTo(target.toFloat())
+            youTubePlayerRef?.play()
+            viewModel.onChapterSelected(target)
+        }
+    }
+
     PlayerScreenContent(
         uiState = uiState,
         showBackButton = showBackButton,
@@ -202,6 +244,8 @@ fun PlayerScreen(
         onRewind15 = handleRewind15,
         onPlayPause = handlePlayPause,
         onForward15 = handleForward15,
+        onPreviousChapter = handlePreviousChapter,
+        onNextChapter = handleNextChapter,
         onChapterClick = { chapter ->
             youTubePlayerRef?.seekTo(chapter.startSeconds.toFloat())
             youTubePlayerRef?.play()
@@ -213,6 +257,7 @@ fun PlayerScreen(
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
             }
         },
+        onRequestReturnToList = onRequestReturnToList,
         playerSlot = { playerModifier ->
             OfficialYouTubePlayerBox(
                 onPlayerReady = { player ->
@@ -263,17 +308,22 @@ fun PlayerScreen(
             onSelectMinutes = { minutes ->
                 viewModel.startSleepTimer(minutes)
                 showSleepTimerSheet = false
+                focusCoordinator?.playerSleepTimerRequester?.safeRequestFocus()
             },
             onCancelTimer = {
                 viewModel.cancelSleepTimer()
                 showSleepTimerSheet = false
+                focusCoordinator?.playerSleepTimerRequester?.safeRequestFocus()
             },
-            onDismiss = { showSleepTimerSheet = false }
+            onDismiss = {
+                showSleepTimerSheet = false
+                focusCoordinator?.playerSleepTimerRequester?.safeRequestFocus()
+            }
         )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 fun PlayerScreenContent(
     uiState: PlayerUiState,
@@ -284,20 +334,26 @@ fun PlayerScreenContent(
     onRewind15: () -> Unit,
     onPlayPause: () -> Unit,
     onForward15: () -> Unit,
+    onPreviousChapter: () -> Unit,
+    onNextChapter: () -> Unit,
     onChapterClick: (Chapter) -> Unit,
     onOpenInYouTube: () -> Unit,
+    onRequestReturnToList: (() -> Unit)? = null,
     playerSlot: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val adaptiveSpec = LocalAdaptiveSpec.current
+    val focusCoordinator = LocalDualPaneFocus.current
     val backInteraction = remember { MutableInteractionSource() }
     val timerInteraction = remember { MutableInteractionSource() }
     val bookmarkInteraction = remember { MutableInteractionSource() }
 
+    // In dual-pane mode, Bookmark & Sleep Timer live right inside BedtimeControlsRow so
+    // D-pad focus stays cleanly in Controls <-> Chapters without needing to climb past the video.
+    val showTopBarActions = !adaptiveSpec.showTwoPane
+
     Scaffold(
-        modifier = modifier
-            .fillMaxSize()
-            .focusGroup(),
+        modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
@@ -333,81 +389,83 @@ fun PlayerScreenContent(
                     )
                 },
                 actions = {
-                    val remaining = uiState.sleepTimerRemainingSeconds
-                    if (remaining != null) {
-                        Surface(
-                            onClick = onSleepTimerClick,
-                            interactionSource = timerInteraction,
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier
-                                .padding(end = 4.dp)
-                                .heightIn(min = adaptiveSpec.minInteractiveSize)
-                                .adaptiveFocusRing(RoundedCornerShape(16.dp), timerInteraction)
-                                .testTag("player_sleep_timer_active_pill")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    if (showTopBarActions) {
+                        val remaining = uiState.sleepTimerRemainingSeconds
+                        if (remaining != null) {
+                            Surface(
+                                onClick = onSleepTimerClick,
+                                interactionSource = timerInteraction,
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier
+                                    .padding(end = 4.dp)
+                                    .heightIn(min = adaptiveSpec.minInteractiveSize)
+                                    .adaptiveFocusRing(RoundedCornerShape(16.dp), timerInteraction)
+                                    .testTag("player_sleep_timer_active_pill")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Bedtime,
+                                        contentDescription = stringResource(R.string.player_sleep_timer),
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = Formatters.formatTime(remaining),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
+                            }
+                        } else {
+                            IconButton(
+                                onClick = onSleepTimerClick,
+                                interactionSource = timerInteraction,
+                                modifier = Modifier
+                                    .size(adaptiveSpec.minInteractiveSize)
+                                    .adaptiveFocusRing(CircleShape, timerInteraction)
+                                    .testTag("player_sleep_timer_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Bedtime,
                                     contentDescription = stringResource(R.string.player_sleep_timer),
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = Formatters.formatTime(remaining),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.secondary
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
-                    } else {
+
                         IconButton(
-                            onClick = onSleepTimerClick,
-                            interactionSource = timerInteraction,
+                            onClick = onBookmarkClick,
+                            interactionSource = bookmarkInteraction,
                             modifier = Modifier
                                 .size(adaptiveSpec.minInteractiveSize)
-                                .adaptiveFocusRing(CircleShape, timerInteraction)
-                                .testTag("player_sleep_timer_button")
+                                .adaptiveFocusRing(CircleShape, bookmarkInteraction)
+                                .testTag("player_bookmark_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Bedtime,
-                                contentDescription = stringResource(R.string.player_sleep_timer),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                imageVector = if (uiState.isBookmarked) {
+                                    Icons.Filled.Bookmark
+                                } else {
+                                    Icons.Outlined.BookmarkBorder
+                                },
+                                contentDescription = stringResource(
+                                    if (uiState.isBookmarked) {
+                                        R.string.player_bookmark_remove
+                                    } else {
+                                        R.string.player_bookmark_add
+                                    }
+                                ),
+                                tint = if (uiState.isBookmarked) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
                             )
                         }
-                    }
-
-                    IconButton(
-                        onClick = onBookmarkClick,
-                        interactionSource = bookmarkInteraction,
-                        modifier = Modifier
-                            .size(adaptiveSpec.minInteractiveSize)
-                            .adaptiveFocusRing(CircleShape, bookmarkInteraction)
-                            .testTag("player_bookmark_button")
-                    ) {
-                        Icon(
-                            imageVector = if (uiState.isBookmarked) {
-                                Icons.Filled.Bookmark
-                            } else {
-                                Icons.Outlined.BookmarkBorder
-                            },
-                            contentDescription = stringResource(
-                                if (uiState.isBookmarked) {
-                                    R.string.player_bookmark_remove
-                                } else {
-                                    R.string.player_bookmark_add
-                                }
-                            ),
-                            tint = if (uiState.isBookmarked) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
                     }
                 }
             )
@@ -423,6 +481,12 @@ fun PlayerScreenContent(
                 CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             }
         } else {
+            val chapters = uiState.video?.chapters.orEmpty()
+            DisposableEffect(focusCoordinator, chapters.isNotEmpty()) {
+                focusCoordinator?.hasChaptersAttached = chapters.isNotEmpty()
+                onDispose { focusCoordinator?.hasChaptersAttached = false }
+            }
+
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
@@ -432,7 +496,6 @@ fun PlayerScreenContent(
                 val isShortPane = maxHeight < 620.dp
 
                 if (isWideDetailPane) {
-                    // Very wide pane (standalone landscape or ultra-wide tablet/TV): player left, chapters right
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
@@ -446,33 +509,52 @@ fun PlayerScreenContent(
                                 .fillMaxHeight()
                                 .verticalScroll(rememberScrollState())
                                 .padding(bottom = 24.dp)
-                                .focusGroup()
                         ) {
                             PlayerHeroAndControlsBlock(
                                 uiState = uiState,
-                                maxPlayerHeight = (this@BoxWithConstraints.maxHeight * 0.56f).coerceIn(180.dp, 360.dp),
+                                maxPlayerHeight = (this@BoxWithConstraints.maxHeight * 0.54f).coerceIn(180.dp, 340.dp),
+                                showBookmarkInControls = adaptiveSpec.showTwoPane,
                                 playerSlot = playerSlot,
                                 onOpenInYouTube = onOpenInYouTube,
                                 onRewind15 = onRewind15,
                                 onPlayPause = onPlayPause,
                                 onForward15 = onForward15,
-                                onSleepTimerClick = onSleepTimerClick
+                                onPreviousChapter = onPreviousChapter,
+                                onNextChapter = onNextChapter,
+                                onSleepTimerClick = onSleepTimerClick,
+                                onBookmarkClick = onBookmarkClick,
+                                onRequestReturnToList = onRequestReturnToList
                             )
                         }
                         ChaptersAndDescriptionSection(
                             uiState = uiState,
                             onChapterClick = onChapterClick,
+                            onRequestReturnToList = onRequestReturnToList,
                             modifier = Modifier
                                 .weight(0.9f)
                                 .fillMaxHeight()
                         )
                     }
                 } else if (isShortPane) {
-                    // Short landscape / TV / split-screen vertical pane: entire pane scrolls smoothly in one LazyColumn
-                    // so primary controls and chapters are NEVER pushed off-screen.
-                    val chapters = uiState.video?.chapters.orEmpty()
+                    // Short landscape / TV 16:9 / split-screen vertical pane:
+                    // Single scrollable LazyColumn so controls & every chapter are always visible and reachable.
                     val listState = rememberLazyListState()
-                    val cappedPlayerHeight = (maxHeight * 0.44f).coerceIn(160.dp, 260.dp)
+                    val coroutineScope = rememberCoroutineScope()
+                    val cappedPlayerHeight = (maxHeight * 0.38f).coerceIn(150.dp, 230.dp)
+
+                    val scrollShortPaneItemIntoView: (Int) -> Unit = { lazyIdx ->
+                        coroutineScope.launch {
+                            val layoutInfo = listState.layoutInfo
+                            val visible = layoutInfo.visibleItemsInfo.firstOrNull { it.index == lazyIdx }
+                            val margin = 24
+                            if (visible == null ||
+                                visible.offset < margin ||
+                                visible.offset + visible.size > layoutInfo.viewportEndOffset - margin
+                            ) {
+                                listState.animateScrollToItem(index = lazyIdx, scrollOffset = -margin)
+                            }
+                        }
+                    }
 
                     LazyColumn(
                         state = listState,
@@ -486,17 +568,23 @@ fun PlayerScreenContent(
                             PlayerHeroAndControlsBlock(
                                 uiState = uiState,
                                 maxPlayerHeight = cappedPlayerHeight,
+                                showBookmarkInControls = adaptiveSpec.showTwoPane,
                                 playerSlot = playerSlot,
                                 onOpenInYouTube = onOpenInYouTube,
                                 onRewind15 = onRewind15,
                                 onPlayPause = onPlayPause,
                                 onForward15 = onForward15,
-                                onSleepTimerClick = onSleepTimerClick
+                                onPreviousChapter = onPreviousChapter,
+                                onNextChapter = onNextChapter,
+                                onSleepTimerClick = onSleepTimerClick,
+                                onBookmarkClick = onBookmarkClick,
+                                onControlsFocused = { scrollShortPaneItemIntoView(0) },
+                                onRequestReturnToList = onRequestReturnToList
                             )
                         }
 
                         item(key = "short_pane_chapters_header") {
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
                             ChaptersHeaderRow(chaptersCount = chapters.size)
                         }
 
@@ -505,11 +593,55 @@ fun PlayerScreenContent(
                                 items = chapters,
                                 key = { _, chapter -> "short_${chapter.index}_${chapter.startSeconds}" }
                             ) { index, chapter ->
+                                val isActive = index == uiState.activeChapterIndex
+                                val isFirst = index == 0
+                                val isLast = index == chapters.lastIndex
+
                                 ChapterRowCard(
                                     chapter = chapter,
-                                    isActive = index == uiState.activeChapterIndex,
+                                    isActive = isActive,
+                                    onFocused = {
+                                        focusCoordinator?.markZoneFocused(FocusZone.CHAPTERS)
+                                        scrollShortPaneItemIntoView(2 + index)
+                                    },
                                     onClick = { onChapterClick(chapter) },
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp)
+                                    modifier = Modifier
+                                        .padding(horizontal = 16.dp, vertical = 5.dp)
+                                        .then(
+                                            if (focusCoordinator != null && isFirst) {
+                                                Modifier.focusRequester(focusCoordinator.chaptersEntryRequester)
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .then(
+                                            if (focusCoordinator != null && isActive) {
+                                                Modifier.focusRequester(focusCoordinator.activeChapterRequester)
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .onPreviewKeyEvent { keyEvent ->
+                                            if (keyEvent.type == KeyEventType.KeyDown &&
+                                                keyEvent.key == Key.DirectionLeft &&
+                                                adaptiveSpec.showTwoPane &&
+                                                onRequestReturnToList != null
+                                            ) {
+                                                onRequestReturnToList()
+                                                true
+                                            } else {
+                                                false
+                                            }
+                                        }
+                                        .focusProperties {
+                                            if (isFirst && focusCoordinator != null) {
+                                                up = focusCoordinator.playerPrimaryControlRequester
+                                            }
+                                            if (isLast) {
+                                                down = FocusRequester.Cancel
+                                            }
+                                            right = FocusRequester.Cancel
+                                        }
                                 )
                             }
                         } else {
@@ -522,8 +654,7 @@ fun PlayerScreenContent(
                         }
                     }
                 } else {
-                    // Tall vertical pane (compact phone portrait or tall dual-pane right side):
-                    // Keep player + controls anchored cleanly above independently scrollable chapters.
+                    // Tall vertical pane (compact phone portrait or tall dual-pane right side)
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -531,18 +662,24 @@ fun PlayerScreenContent(
                     ) {
                         PlayerHeroAndControlsBlock(
                             uiState = uiState,
-                            maxPlayerHeight = 290.dp,
+                            maxPlayerHeight = 270.dp,
+                            showBookmarkInControls = adaptiveSpec.showTwoPane,
                             playerSlot = playerSlot,
                             onOpenInYouTube = onOpenInYouTube,
                             onRewind15 = onRewind15,
                             onPlayPause = onPlayPause,
                             onForward15 = onForward15,
-                            onSleepTimerClick = onSleepTimerClick
+                            onPreviousChapter = onPreviousChapter,
+                            onNextChapter = onNextChapter,
+                            onSleepTimerClick = onSleepTimerClick,
+                            onBookmarkClick = onBookmarkClick,
+                            onRequestReturnToList = onRequestReturnToList
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         ChaptersAndDescriptionSection(
                             uiState = uiState,
                             onChapterClick = onChapterClick,
+                            onRequestReturnToList = onRequestReturnToList,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
@@ -558,12 +695,18 @@ fun PlayerScreenContent(
 private fun PlayerHeroAndControlsBlock(
     uiState: PlayerUiState,
     maxPlayerHeight: Dp,
+    showBookmarkInControls: Boolean,
     playerSlot: @Composable (Modifier) -> Unit,
     onOpenInYouTube: () -> Unit,
     onRewind15: () -> Unit,
     onPlayPause: () -> Unit,
     onForward15: () -> Unit,
-    onSleepTimerClick: () -> Unit
+    onPreviousChapter: () -> Unit,
+    onNextChapter: () -> Unit,
+    onSleepTimerClick: () -> Unit,
+    onBookmarkClick: () -> Unit,
+    onControlsFocused: (() -> Unit)? = null,
+    onRequestReturnToList: (() -> Unit)? = null
 ) {
     val adaptiveSpec = LocalAdaptiveSpec.current
     val openYoutubeInteraction = remember { MutableInteractionSource() }
@@ -571,7 +714,14 @@ private fun PlayerHeroAndControlsBlock(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 16.dp)
+            .then(
+                if (adaptiveSpec.isTv) {
+                    Modifier.focusProperties { canFocus = false }
+                } else {
+                    Modifier
+                }
+            ),
         contentAlignment = Alignment.Center
     ) {
         playerSlot(
@@ -655,7 +805,7 @@ private fun PlayerHeroAndControlsBlock(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 12.dp)
+            .padding(horizontal = 20.dp, vertical = if (adaptiveSpec.isShortWindow) 8.dp else 12.dp)
     ) {
         Text(
             text = uiState.video?.title ?: "",
@@ -714,13 +864,22 @@ private fun PlayerHeroAndControlsBlock(
         }
     }
 
-    BedtimeControlsRow(
+    BedtimeControlsBar(
         isPlaying = uiState.isPlaying,
+        isBookmarked = uiState.isBookmarked,
+        hasChapters = (uiState.video?.chapters?.size ?: 0) > 1,
+        hasAnyChapters = !uiState.video?.chapters.isNullOrEmpty(),
+        showBookmarkButton = showBookmarkInControls,
         sleepTimerRemainingSeconds = uiState.sleepTimerRemainingSeconds,
-        onRewind15 = onRewind15,
         onPlayPause = onPlayPause,
+        onRewind15 = onRewind15,
         onForward15 = onForward15,
+        onPreviousChapter = onPreviousChapter,
+        onNextChapter = onNextChapter,
         onSleepTimerClick = onSleepTimerClick,
+        onBookmarkClick = onBookmarkClick,
+        onControlsFocused = onControlsFocused,
+        onRequestReturnToList = onRequestReturnToList,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
     )
 }
@@ -730,10 +889,18 @@ fun EmptyDetailPane(
     continueItem: ContinueListeningItem?,
     latestVideo: VideoItem?,
     onSelectVideo: (String) -> Unit,
+    onRequestReturnToList: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val adaptiveSpec = LocalAdaptiveSpec.current
+    val focusCoordinator = LocalDualPaneFocus.current
     val actionInteraction = remember { MutableInteractionSource() }
+    val quickTarget = continueItem?.video ?: latestVideo
+
+    DisposableEffect(focusCoordinator, quickTarget != null) {
+        focusCoordinator?.hasEmptyDetailActionAttached = quickTarget != null
+        onDispose { focusCoordinator?.hasEmptyDetailActionAttached = false }
+    }
 
     Box(
         modifier = modifier
@@ -742,6 +909,11 @@ fun EmptyDetailPane(
             .then(if (adaptiveSpec.isTv) Modifier else Modifier.statusBarsPadding())
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 32.dp, vertical = 32.dp)
+            .onFocusChanged { state ->
+                if (state.hasFocus) {
+                    focusCoordinator?.markZoneFocused(FocusZone.EMPTY_DETAIL)
+                }
+            }
             .focusGroup()
             .testTag("empty_detail_pane"),
         contentAlignment = Alignment.Center
@@ -775,7 +947,6 @@ fun EmptyDetailPane(
                 textAlign = TextAlign.Center
             )
 
-            val quickTarget = continueItem?.video ?: latestVideo
             if (quickTarget != null) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Button(
@@ -788,6 +959,29 @@ fun EmptyDetailPane(
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .height(adaptiveSpec.minInteractiveSize)
+                        .then(
+                            if (focusCoordinator != null) {
+                                Modifier.focusRequester(focusCoordinator.emptyDetailActionRequester)
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .onPreviewKeyEvent { keyEvent ->
+                            if (keyEvent.type == KeyEventType.KeyDown &&
+                                keyEvent.key == Key.DirectionLeft &&
+                                onRequestReturnToList != null
+                            ) {
+                                onRequestReturnToList()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        .focusProperties {
+                            right = FocusRequester.Cancel
+                            up = FocusRequester.Cancel
+                            down = FocusRequester.Cancel
+                        }
                         .adaptiveFocusRing(RoundedCornerShape(16.dp), actionInteraction)
                         .testTag("empty_detail_quick_play_button")
                 ) {
@@ -820,6 +1014,7 @@ private fun OfficialYouTubePlayerBox(
     modifier: Modifier = Modifier
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
+    val adaptiveSpec = LocalAdaptiveSpec.current
     val playerViewHolder = remember { mutableStateOf<YouTubePlayerView?>(null) }
 
     DisposableEffect(lifecycleOwner) {
@@ -842,6 +1037,13 @@ private fun OfficialYouTubePlayerBox(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
                 YouTubePlayerView(ctx).apply {
+                    // On Android TV, block WebView descendants from hijacking D-pad focus so
+                    // our native Compose controls & chapters retain 100% deterministic navigation.
+                    if (adaptiveSpec.isTv) {
+                        descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                        isFocusable = false
+                        isFocusableInTouchMode = false
+                    }
                     enableAutomaticInitialization = false
                     lifecycleOwner.lifecycle.addObserver(this)
 
@@ -893,153 +1095,383 @@ private fun OfficialYouTubePlayerBox(
                     )
                     playerViewHolder.value = this
                 }
+            },
+            update = { view ->
+                if (adaptiveSpec.isTv) {
+                    view.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                    view.isFocusable = false
+                    view.isFocusableInTouchMode = false
+                }
             }
         )
     }
 }
 
+/**
+ * Deterministic D-pad controls bar:
+ * - Row 1 (Playback): [Play/Pause (entry point)] -> [-15s] -> [+15s] -> (optional [PrevCh] -> [NextCh])
+ * - Row 2 (Bedtime actions, or inline on wide screens): [Sleep Timer] -> (optional [Bookmark])
+ *
+ * Focus rules:
+ * - Left from leftmost button of either row returns directly to the selected book in Left List.
+ * - Up from Row 1 stays on Row 1 (never leaks into YouTube WebView).
+ * - Down from Row 1 enters Row 2 (or Chapters when single row); Down from Row 2 enters Chapters.
+ */
 @Composable
-private fun BedtimeControlsRow(
+private fun BedtimeControlsBar(
     isPlaying: Boolean,
+    isBookmarked: Boolean,
+    hasChapters: Boolean,
+    hasAnyChapters: Boolean,
+    showBookmarkButton: Boolean,
     sleepTimerRemainingSeconds: Int?,
-    onRewind15: () -> Unit,
     onPlayPause: () -> Unit,
+    onRewind15: () -> Unit,
     onForward15: () -> Unit,
+    onPreviousChapter: () -> Unit,
+    onNextChapter: () -> Unit,
     onSleepTimerClick: () -> Unit,
+    onBookmarkClick: () -> Unit,
+    onControlsFocused: (() -> Unit)? = null,
+    onRequestReturnToList: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val adaptiveSpec = LocalAdaptiveSpec.current
-    val buttonSize = if (adaptiveSpec.isTv) 58.dp else 52.dp
-    val playSize = if (adaptiveSpec.isTv) 64.dp else 58.dp
-    val rewindInteraction = remember { MutableInteractionSource() }
+    val focusCoordinator = LocalDualPaneFocus.current
+
+    val playRequester = focusCoordinator?.playerPrimaryControlRequester ?: remember { FocusRequester() }
+    val sleepTimerRequester = focusCoordinator?.playerSleepTimerRequester ?: remember { FocusRequester() }
+    val rewindRequester = remember { FocusRequester() }
+    val forwardRequester = remember { FocusRequester() }
+    val prevChapterRequester = remember { FocusRequester() }
+    val nextChapterRequester = remember { FocusRequester() }
+    val bookmarkRequester = remember { FocusRequester() }
+
     val playInteraction = remember { MutableInteractionSource() }
+    val rewindInteraction = remember { MutableInteractionSource() }
     val forwardInteraction = remember { MutableInteractionSource() }
+    val prevChapterInteraction = remember { MutableInteractionSource() }
+    val nextChapterInteraction = remember { MutableInteractionSource() }
     val timerInteraction = remember { MutableInteractionSource() }
+    val bookmarkInteraction = remember { MutableInteractionSource() }
+
+    DisposableEffect(focusCoordinator) {
+        focusCoordinator?.hasPlayerControlsAttached = true
+        onDispose { focusCoordinator?.hasPlayerControlsAttached = false }
+    }
+
+    val notifyControlsFocused: () -> Unit = {
+        focusCoordinator?.markZoneFocused(FocusZone.PLAYER_CONTROLS)
+        onControlsFocused?.invoke()
+    }
+
+    val handleReturnLeftModifier = Modifier.onPreviewKeyEvent { keyEvent ->
+        if (keyEvent.type == KeyEventType.KeyDown &&
+            keyEvent.key == Key.DirectionLeft &&
+            adaptiveSpec.showTwoPane &&
+            onRequestReturnToList != null
+        ) {
+            onRequestReturnToList()
+            true
+        } else {
+            false
+        }
+    }
+
+    val chaptersDownTarget: FocusRequester = if (hasAnyChapters && focusCoordinator != null) {
+        focusCoordinator.chaptersEntryRequester
+    } else {
+        FocusRequester.Cancel
+    }
+
+    val buttonSize = if (adaptiveSpec.isTv) 56.dp else 50.dp
+    val playSize = if (adaptiveSpec.isTv) 60.dp else 54.dp
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .onFocusChanged { state ->
+                if (state.hasFocus) {
+                    focusCoordinator?.markZoneFocused(FocusZone.PLAYER_CONTROLS)
+                }
+            }
             .focusGroup(),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            FilledTonalIconButton(
-                onClick = onRewind15,
-                interactionSource = rewindInteraction,
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    contentColor = MaterialTheme.colorScheme.onSurface
-                ),
-                modifier = Modifier
-                    .size(buttonSize)
-                    .adaptiveFocusRing(CircleShape, rewindInteraction)
-                    .testTag("player_rewind_15_button")
+            // Row 1: Primary Playback Controls (Play/Pause leftmost so Right from list lands here, Left returns to list!)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.Replay10,
-                    contentDescription = stringResource(R.string.player_rewind_15),
-                    modifier = Modifier.size(26.dp)
-                )
-            }
+                Surface(
+                    onClick = onPlayPause,
+                    interactionSource = playInteraction,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier
+                        .size(playSize)
+                        .focusRequester(playRequester)
+                        .then(handleReturnLeftModifier)
+                        .focusProperties {
+                            right = rewindRequester
+                            up = FocusRequester.Cancel
+                            down = sleepTimerRequester
+                        }
+                        .adaptiveFocusRing(CircleShape, playInteraction, onFocused = notifyControlsFocused)
+                        .testTag("player_play_pause_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = stringResource(
+                                if (isPlaying) R.string.player_pause else R.string.player_play
+                            ),
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+                }
 
-            Surface(
-                onClick = onPlayPause,
-                interactionSource = playInteraction,
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier
-                    .size(playSize)
-                    .adaptiveFocusRing(CircleShape, playInteraction)
-                    .testTag("player_play_pause_button")
-            ) {
-                Box(contentAlignment = Alignment.Center) {
+                FilledTonalIconButton(
+                    onClick = onRewind15,
+                    interactionSource = rewindInteraction,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    modifier = Modifier
+                        .size(buttonSize)
+                        .focusRequester(rewindRequester)
+                        .focusProperties {
+                            left = playRequester
+                            right = forwardRequester
+                            up = FocusRequester.Cancel
+                            down = sleepTimerRequester
+                        }
+                        .adaptiveFocusRing(CircleShape, rewindInteraction, onFocused = notifyControlsFocused)
+                        .testTag("player_rewind_15_button")
+                ) {
                     Icon(
-                        imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = stringResource(
-                            if (isPlaying) R.string.player_pause else R.string.player_play
-                        ),
-                        modifier = Modifier.size(32.dp)
+                        imageVector = Icons.Outlined.Replay10,
+                        contentDescription = stringResource(R.string.player_rewind_15),
+                        modifier = Modifier.size(24.dp)
                     )
+                }
+
+                FilledTonalIconButton(
+                    onClick = onForward15,
+                    interactionSource = forwardInteraction,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    modifier = Modifier
+                        .size(buttonSize)
+                        .focusRequester(forwardRequester)
+                        .focusProperties {
+                            left = rewindRequester
+                            right = if (hasChapters) prevChapterRequester else FocusRequester.Cancel
+                            up = FocusRequester.Cancel
+                            down = if (showBookmarkButton) bookmarkRequester else sleepTimerRequester
+                        }
+                        .adaptiveFocusRing(CircleShape, forwardInteraction, onFocused = notifyControlsFocused)
+                        .testTag("player_forward_15_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Forward10,
+                        contentDescription = stringResource(R.string.player_forward_15),
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+
+                if (hasChapters) {
+                    FilledTonalIconButton(
+                        onClick = onPreviousChapter,
+                        interactionSource = prevChapterInteraction,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        modifier = Modifier
+                            .size(buttonSize)
+                            .focusRequester(prevChapterRequester)
+                            .focusProperties {
+                                left = forwardRequester
+                                right = nextChapterRequester
+                                up = FocusRequester.Cancel
+                                down = if (showBookmarkButton) bookmarkRequester else sleepTimerRequester
+                            }
+                            .adaptiveFocusRing(CircleShape, prevChapterInteraction, onFocused = notifyControlsFocused)
+                            .testTag("player_prev_chapter_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.SkipPrevious,
+                            contentDescription = stringResource(R.string.player_prev_chapter),
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+
+                    FilledTonalIconButton(
+                        onClick = onNextChapter,
+                        interactionSource = nextChapterInteraction,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        modifier = Modifier
+                            .size(buttonSize)
+                            .focusRequester(nextChapterRequester)
+                            .focusProperties {
+                                left = prevChapterRequester
+                                right = FocusRequester.Cancel
+                                up = FocusRequester.Cancel
+                                down = if (showBookmarkButton) bookmarkRequester else sleepTimerRequester
+                            }
+                            .adaptiveFocusRing(CircleShape, nextChapterInteraction, onFocused = notifyControlsFocused)
+                            .testTag("player_next_chapter_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.SkipNext,
+                            contentDescription = stringResource(R.string.player_next_chapter),
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
                 }
             }
 
-            FilledTonalIconButton(
-                onClick = onForward15,
-                interactionSource = forwardInteraction,
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    contentColor = MaterialTheme.colorScheme.onSurface
-                ),
-                modifier = Modifier
-                    .size(buttonSize)
-                    .adaptiveFocusRing(CircleShape, forwardInteraction)
-                    .testTag("player_forward_15_button")
+            // Row 2: Bedtime Quick Actions (Sleep Timer & Bookmark)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.Forward10,
-                    contentDescription = stringResource(R.string.player_forward_15),
-                    modifier = Modifier.size(26.dp)
-                )
-            }
-
-            Surface(
-                onClick = onSleepTimerClick,
-                interactionSource = timerInteraction,
-                shape = RoundedCornerShape(16.dp),
-                color = if (sleepTimerRemainingSeconds != null) {
-                    MaterialTheme.colorScheme.secondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant
-                },
-                modifier = Modifier
-                    .height(buttonSize)
-                    .adaptiveFocusRing(RoundedCornerShape(16.dp), timerInteraction)
-                    .testTag("player_controls_sleep_timer_button")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Surface(
+                    onClick = onSleepTimerClick,
+                    interactionSource = timerInteraction,
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (sleepTimerRemainingSeconds != null) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(buttonSize)
+                        .focusRequester(sleepTimerRequester)
+                        .then(handleReturnLeftModifier)
+                        .focusProperties {
+                            right = if (showBookmarkButton) bookmarkRequester else FocusRequester.Cancel
+                            up = playRequester
+                            down = chaptersDownTarget
+                        }
+                        .adaptiveFocusRing(RoundedCornerShape(14.dp), timerInteraction, onFocused = notifyControlsFocused)
+                        .testTag("player_controls_sleep_timer_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Bedtime,
-                        contentDescription = stringResource(R.string.player_sleep_timer),
-                        tint = if (sleepTimerRemainingSeconds != null) {
-                            MaterialTheme.colorScheme.secondary
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Bedtime,
+                            contentDescription = stringResource(R.string.player_sleep_timer),
+                            tint = if (sleepTimerRemainingSeconds != null) {
+                                MaterialTheme.colorScheme.secondary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (sleepTimerRemainingSeconds != null) {
+                                Formatters.formatTime(sleepTimerRemainingSeconds)
+                            } else {
+                                stringResource(R.string.player_sleep_timer)
+                            },
+                            style = if (sleepTimerRemainingSeconds != null) {
+                                MaterialTheme.typography.labelLarge.copy(
+                                    fontFamily = JetBrainsMonoFontFamily
+                                )
+                            } else {
+                                MaterialTheme.typography.labelLarge
+                            },
+                            color = if (sleepTimerRemainingSeconds != null) {
+                                MaterialTheme.colorScheme.secondary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (showBookmarkButton) {
+                    Surface(
+                        onClick = onBookmarkClick,
+                        interactionSource = bookmarkInteraction,
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isBookmarked) {
+                            MaterialTheme.colorScheme.primaryContainer
                         } else {
-                            MaterialTheme.colorScheme.onSurface
+                            MaterialTheme.colorScheme.surfaceVariant
                         },
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Text(
-                        text = if (sleepTimerRemainingSeconds != null) {
-                            Formatters.formatTime(sleepTimerRemainingSeconds)
-                        } else {
-                            stringResource(R.string.player_sleep_timer)
-                        },
-                        style = if (sleepTimerRemainingSeconds != null) {
-                            MaterialTheme.typography.labelLarge.copy(
-                                fontFamily = JetBrainsMonoFontFamily
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(buttonSize)
+                            .focusRequester(bookmarkRequester)
+                            .focusProperties {
+                                left = sleepTimerRequester
+                                right = FocusRequester.Cancel
+                                up = if (hasChapters) nextChapterRequester else forwardRequester
+                                down = chaptersDownTarget
+                            }
+                            .adaptiveFocusRing(RoundedCornerShape(14.dp), bookmarkInteraction, onFocused = notifyControlsFocused)
+                            .testTag("player_controls_bookmark_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                                contentDescription = stringResource(
+                                    if (isBookmarked) R.string.player_bookmark_remove else R.string.player_bookmark_add
+                                ),
+                                tint = if (isBookmarked) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                modifier = Modifier.size(20.dp)
                             )
-                        } else {
-                            MaterialTheme.typography.labelLarge
-                        },
-                        color = if (sleepTimerRemainingSeconds != null) {
-                            MaterialTheme.colorScheme.secondary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                        maxLines = 1
-                    )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(
+                                    if (isBookmarked) R.string.player_bookmarked_label else R.string.player_bookmark_add
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (isBookmarked) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1113,16 +1545,41 @@ private fun DescriptionFallbackCard(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun ChaptersAndDescriptionSection(
     uiState: PlayerUiState,
     onChapterClick: (Chapter) -> Unit,
+    onRequestReturnToList: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val adaptiveSpec = LocalAdaptiveSpec.current
+    val focusCoordinator = LocalDualPaneFocus.current
     val chapters = uiState.video?.chapters.orEmpty()
     val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
 
-    Column(modifier = modifier.focusGroup()) {
+    val scrollChapterIntoSafeView: (Int) -> Unit = { idx ->
+        coroutineScope.launch {
+            val layoutInfo = listState.layoutInfo
+            val visible = layoutInfo.visibleItemsInfo.firstOrNull { it.index == idx }
+            val safeMargin = 24
+            if (visible == null ||
+                visible.offset < safeMargin ||
+                visible.offset + visible.size > layoutInfo.viewportEndOffset - safeMargin
+            ) {
+                listState.animateScrollToItem(index = idx, scrollOffset = -safeMargin)
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier.onFocusChanged { state ->
+            if (state.hasFocus) {
+                focusCoordinator?.markZoneFocused(FocusZone.CHAPTERS)
+            }
+        }
+    ) {
         ChaptersHeaderRow(chaptersCount = chapters.size)
 
         if (chapters.isNotEmpty()) {
@@ -1130,6 +1587,15 @@ private fun ChaptersAndDescriptionSection(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(
+                        if (focusCoordinator != null) {
+                            Modifier.focusRestorer(
+                                onRestoreFailed = { focusCoordinator.chaptersEntryRequester }
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
                     .testTag("player_chapters_list"),
                 contentPadding = PaddingValues(
                     start = 16.dp,
@@ -1144,10 +1610,53 @@ private fun ChaptersAndDescriptionSection(
                     key = { _, chapter -> "${chapter.index}_${chapter.startSeconds}" }
                 ) { index, chapter ->
                     val isActive = index == uiState.activeChapterIndex
+                    val isFirst = index == 0
+                    val isLast = index == chapters.lastIndex
+
                     ChapterRowCard(
                         chapter = chapter,
                         isActive = isActive,
-                        onClick = { onChapterClick(chapter) }
+                        onFocused = {
+                            focusCoordinator?.markZoneFocused(FocusZone.CHAPTERS)
+                            scrollChapterIntoSafeView(index)
+                        },
+                        onClick = { onChapterClick(chapter) },
+                        modifier = Modifier
+                            .then(
+                                if (focusCoordinator != null && isFirst) {
+                                    Modifier.focusRequester(focusCoordinator.chaptersEntryRequester)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .then(
+                                if (focusCoordinator != null && isActive) {
+                                    Modifier.focusRequester(focusCoordinator.activeChapterRequester)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .onPreviewKeyEvent { keyEvent ->
+                                if (keyEvent.type == KeyEventType.KeyDown &&
+                                    keyEvent.key == Key.DirectionLeft &&
+                                    adaptiveSpec.showTwoPane &&
+                                    onRequestReturnToList != null
+                                ) {
+                                    onRequestReturnToList()
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            .focusProperties {
+                                if (isFirst && focusCoordinator != null) {
+                                    up = focusCoordinator.playerSleepTimerRequester
+                                }
+                                if (isLast) {
+                                    down = FocusRequester.Cancel
+                                }
+                                right = FocusRequester.Cancel
+                            }
                     )
                 }
             }
@@ -1170,6 +1679,7 @@ private fun ChapterRowCard(
     chapter: Chapter,
     isActive: Boolean,
     onClick: () -> Unit,
+    onFocused: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val adaptiveSpec = LocalAdaptiveSpec.current
@@ -1181,7 +1691,8 @@ private fun ChapterRowCard(
             .adaptiveInteractiveCard(
                 shape = cardShape,
                 onClick = onClick,
-                selected = isActive
+                selected = isActive,
+                onFocused = onFocused
             )
             .testTag("chapter_item_${chapter.index}"),
         shape = cardShape,
@@ -1270,6 +1781,14 @@ private fun SleepTimerBottomSheet(
     val adaptiveSpec = LocalAdaptiveSpec.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val cancelInteraction = remember { MutableInteractionSource() }
+    val optionRequesters = remember { SLEEP_TIMER_PRESETS.associateWith { FocusRequester() } }
+
+    // Automatically focus the selected or first timer preset when opened on TV / keyboard
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        val targetMin = selectedMinutes ?: SLEEP_TIMER_PRESETS.first()
+        optionRequesters[targetMin]?.safeRequestFocus()
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1340,6 +1859,7 @@ private fun SleepTimerBottomSheet(
                         rowOptions.forEach { minutes ->
                             val isSelected = selectedMinutes == minutes
                             val optionShape = MaterialTheme.shapes.medium
+                            val requester = optionRequesters[minutes] ?: FocusRequester.Default
                             Surface(
                                 shape = optionShape,
                                 color = if (isSelected) {
@@ -1358,6 +1878,7 @@ private fun SleepTimerBottomSheet(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(if (adaptiveSpec.isTv) 70.dp else 64.dp)
+                                    .focusRequester(requester)
                                     .adaptiveInteractiveCard(
                                         shape = optionShape,
                                         onClick = { onSelectMinutes(minutes) },

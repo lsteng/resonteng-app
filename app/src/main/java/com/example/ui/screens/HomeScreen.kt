@@ -22,7 +22,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,11 +46,25 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -63,7 +77,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.model.VideoItem
+import com.example.ui.adaptive.FocusZone
 import com.example.ui.adaptive.LocalAdaptiveSpec
+import com.example.ui.adaptive.LocalDualPaneFocus
+import com.example.ui.adaptive.safeRequestFocus
 import com.example.ui.components.ContinueListeningCard
 import com.example.ui.components.EpisodeCard
 import com.example.ui.components.ErrorBannerCard
@@ -71,6 +88,7 @@ import com.example.ui.components.MissingApiKeyCard
 import com.example.ui.components.adaptiveFocusRing
 import com.example.ui.viewmodel.HomeUiState
 import com.example.ui.viewmodel.HomeViewModel
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen(
@@ -103,7 +121,7 @@ fun HomeScreen(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 fun HomeScreenContent(
     uiState: HomeUiState,
@@ -120,12 +138,106 @@ fun HomeScreenContent(
     modifier: Modifier = Modifier
 ) {
     val adaptiveSpec = LocalAdaptiveSpec.current
+    val focusCoordinator = LocalDualPaneFocus.current
+    val coroutineScope = rememberCoroutineScope()
     val pullToRefreshState = rememberPullToRefreshState()
     val keyboardController = LocalSoftwareKeyboardController.current
     val horizontalPad = if (adaptiveSpec.showTwoPane) 16.dp else 20.dp
     val clearInteraction = remember { MutableInteractionSource() }
     val remoteSearchInteraction = remember { MutableInteractionSource() }
     val loadMoreInteraction = remember { MutableInteractionSource() }
+    val searchFieldRequester = remember { FocusRequester() }
+    val continueRowState = rememberLazyListState()
+
+    val showContinueSection = !uiState.isSearchActive && uiState.continueListening.isNotEmpty()
+    val showMissingKey = uiState.isMissingApiKey
+    val showErrorBanner = uiState.errorMessage != null && !uiState.isMissingApiKey
+    val showInitialLoading = uiState.isInitialLoading && uiState.videos.isEmpty() && !uiState.isMissingApiKey
+    val showEpisodesHeader = !uiState.isMissingApiKey && (uiState.displayedVideos.isNotEmpty() || uiState.isSearchActive)
+    val showEmptySearch = uiState.isSearchActive && uiState.displayedVideos.isEmpty() && !uiState.isSearchingRemote && !uiState.isMissingApiKey
+
+    // Compute exact LazyColumn index of the first episode card for reliable scroll-follows-focus
+    val firstEpisodeLazyIndex = remember(
+        showContinueSection,
+        showMissingKey,
+        showErrorBanner,
+        showInitialLoading,
+        showEpisodesHeader,
+        showEmptySearch
+    ) {
+        var idx = 2 // hero_header (0) + search_bar (1)
+        if (showContinueSection) idx++
+        if (showMissingKey) idx++
+        if (showErrorBanner) idx++
+        if (showInitialLoading) idx++
+        if (showEpisodesHeader) idx++
+        if (showEmptySearch) idx++
+        idx
+    }
+
+    val selectedEpisodeIndex = remember(uiState.displayedVideos, selectedVideoId) {
+        if (selectedVideoId.isNullOrBlank()) -1
+        else uiState.displayedVideos.indexOfFirst { it.videoId == selectedVideoId }
+    }
+
+    // Register scroll-and-focus callback so pressing Left/Back from Player ALWAYS lands on
+    // the currently selected book even if it was scrolled outside the visible viewport.
+    DisposableEffect(focusCoordinator, selectedEpisodeIndex, firstEpisodeLazyIndex, uiState.displayedVideos) {
+        val scrollCallback: () -> Unit = {
+            coroutineScope.launch {
+                val targetEpisodeIdx = when {
+                    selectedEpisodeIndex >= 0 -> selectedEpisodeIndex
+                    uiState.displayedVideos.isNotEmpty() -> 0
+                    else -> -1
+                }
+                if (targetEpisodeIdx >= 0) {
+                    listState.animateScrollToItem(
+                        index = firstEpisodeLazyIndex + targetEpisodeIdx,
+                        scrollOffset = -32
+                    )
+                    withFrameNanos { }
+                    if (selectedEpisodeIndex >= 0) {
+                        focusCoordinator?.selectedListItemRequester?.safeRequestFocus()
+                    } else {
+                        focusCoordinator?.firstListItemRequester?.safeRequestFocus()
+                    }
+                } else if (focusCoordinator?.hasListFallbackAttached == true) {
+                    focusCoordinator.listFallbackRequester.safeRequestFocus()
+                } else {
+                    focusCoordinator?.navTabRequester(isHome = true)?.safeRequestFocus()
+                }
+            }
+        }
+        if (focusCoordinator != null) {
+            focusCoordinator.onScrollToSelectedListItem = scrollCallback
+        }
+        onDispose {
+            if (focusCoordinator != null && focusCoordinator.onScrollToSelectedListItem === scrollCallback) {
+                focusCoordinator.onScrollToSelectedListItem = null
+            }
+        }
+    }
+
+    val scrollLazyItemIntoSafeView: (Int) -> Unit = { lazyIndex ->
+        coroutineScope.launch {
+            val layoutInfo = listState.layoutInfo
+            val visibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == lazyIndex }
+            val topSafeMargin = 28
+            val bottomSafeMargin = 28
+            if (visibleItem == null ||
+                visibleItem.offset < topSafeMargin ||
+                visibleItem.offset + visibleItem.size > layoutInfo.viewportEndOffset - bottomSafeMargin
+            ) {
+                listState.animateScrollToItem(
+                    index = lazyIndex,
+                    scrollOffset = -topSafeMargin
+                )
+            }
+        }
+    }
+
+    val navLeftTarget = focusCoordinator?.navTabRequester(isHome = true) ?: FocusRequester.Default
+    val rightPaneTarget = focusCoordinator?.preferredRightPaneRequester() ?: FocusRequester.Default
 
     PullToRefreshBox(
         isRefreshing = uiState.isRefreshing,
@@ -134,7 +246,11 @@ fun HomeScreenContent(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .focusGroup()
+            .onFocusChanged { state ->
+                if (state.hasFocus) {
+                    focusCoordinator?.markZoneFocused(FocusZone.LEFT_LIST)
+                }
+            }
     ) {
         Box(
             modifier = Modifier.fillMaxSize(),
@@ -151,10 +267,21 @@ fun HomeScreenContent(
                             Modifier.widthIn(max = 760.dp)
                         }
                     )
+                    .then(
+                        if (focusCoordinator != null) {
+                            Modifier
+                                .focusRequester(focusCoordinator.listEntryRequester)
+                                .focusRestorer(
+                                    onRestoreFailed = { focusCoordinator.preferredListFocusRequester() }
+                                )
+                        } else {
+                            Modifier
+                        }
+                    )
                     .testTag("home_episode_list"),
-                contentPadding = PaddingValues(bottom = 32.dp)
+                contentPadding = PaddingValues(bottom = 36.dp)
             ) {
-                // Midnight Study Hero Header (compact on dual-pane / short landscape / TV)
+                // 0: Midnight Study Hero Header
                 item(key = "hero_header") {
                     MidnightStudyHeader(
                         compact = adaptiveSpec.showTwoPane || adaptiveSpec.isShortWindow,
@@ -162,7 +289,7 @@ fun HomeScreenContent(
                     )
                 }
 
-                // Search Bar
+                // 1: Search Bar (reachable by pressing Up from the list; Down returns cleanly to list)
                 item(key = "search_bar") {
                     Column(
                         modifier = Modifier
@@ -174,6 +301,30 @@ fun HomeScreenContent(
                             onValueChange = onSearchQueryChange,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .focusRequester(searchFieldRequester)
+                                .focusProperties {
+                                    if (adaptiveSpec.useNavigationRail) {
+                                        left = navLeftTarget
+                                    }
+                                    if (adaptiveSpec.showTwoPane && uiState.searchQuery.isEmpty()) {
+                                        right = rightPaneTarget
+                                    }
+                                }
+                                .onPreviewKeyEvent { keyEvent ->
+                                    if (keyEvent.type == KeyEventType.KeyDown &&
+                                        keyEvent.key == Key.DirectionDown &&
+                                        focusCoordinator != null
+                                    ) {
+                                        if (focusCoordinator.hasFirstItemRequesterAttached) {
+                                            focusCoordinator.firstListItemRequester.safeRequestFocus()
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    } else {
+                                        false
+                                    }
+                                }
                                 .testTag("home_search_input"),
                             placeholder = {
                                 Text(
@@ -199,6 +350,11 @@ fun HomeScreenContent(
                                         modifier = Modifier
                                             .size(adaptiveSpec.minInteractiveSize)
                                             .adaptiveFocusRing(CircleShape, clearInteraction)
+                                            .focusProperties {
+                                                if (adaptiveSpec.showTwoPane) {
+                                                    right = rightPaneTarget
+                                                }
+                                            }
                                             .testTag("home_search_clear_button")
                                     ) {
                                         Icon(
@@ -217,7 +373,7 @@ fun HomeScreenContent(
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                                 unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                                focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                                focusedBorderColor = MaterialTheme.colorScheme.primary,
                                 unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
                                 cursorColor = MaterialTheme.colorScheme.primary
                             ),
@@ -257,6 +413,10 @@ fun HomeScreenContent(
                                     modifier = Modifier
                                         .height(adaptiveSpec.minInteractiveSize)
                                         .adaptiveFocusRing(RoundedCornerShape(12.dp), remoteSearchInteraction)
+                                        .focusProperties {
+                                            if (adaptiveSpec.useNavigationRail) left = navLeftTarget
+                                            if (adaptiveSpec.showTwoPane) right = rightPaneTarget
+                                        }
                                         .testTag("home_remote_search_button")
                                 ) {
                                     Icon(
@@ -275,8 +435,8 @@ fun HomeScreenContent(
                     }
                 }
 
-                // Continue Listening Carousel (Hidden when searching)
-                if (!uiState.isSearchActive && uiState.continueListening.isNotEmpty()) {
+                // Continue Listening Carousel
+                if (showContinueSection) {
                     item(key = "continue_listening_section") {
                         Column(
                             modifier = Modifier
@@ -297,18 +457,42 @@ fun HomeScreenContent(
                             )
                             Spacer(modifier = Modifier.height(10.dp))
                             LazyRow(
+                                state = continueRowState,
                                 contentPadding = PaddingValues(horizontal = horizontalPad),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier.testTag("continue_listening_row")
+                                modifier = Modifier
+                                    .focusGroup()
+                                    .focusRestorer()
+                                    .testTag("continue_listening_row")
                             ) {
-                                items(
+                                itemsIndexed(
                                     items = uiState.continueListening,
-                                    key = { "continue_${it.video.videoId}" }
-                                ) { item ->
+                                    key = { _, it -> "continue_${it.video.videoId}" }
+                                ) { rowIdx, item ->
+                                    val isFirst = rowIdx == 0
+                                    val isLast = rowIdx == uiState.continueListening.lastIndex
                                     ContinueListeningCard(
                                         item = item,
                                         isSelected = adaptiveSpec.showTwoPane && selectedVideoId == item.video.videoId,
-                                        onClick = { onVideoClick(item.video.videoId) }
+                                        onFocused = {
+                                            scrollLazyItemIntoSafeView(2)
+                                            coroutineScope.launch {
+                                                continueRowState.animateScrollToItem(rowIdx)
+                                            }
+                                        },
+                                        onClick = { onVideoClick(item.video.videoId) },
+                                        modifier = Modifier.focusProperties {
+                                            if (isFirst && adaptiveSpec.useNavigationRail) {
+                                                left = navLeftTarget
+                                            }
+                                            if (isLast && adaptiveSpec.showTwoPane) {
+                                                right = rightPaneTarget
+                                            }
+                                            up = searchFieldRequester
+                                            if (focusCoordinator != null && focusCoordinator.hasFirstItemRequesterAttached) {
+                                                down = focusCoordinator.firstListItemRequester
+                                            }
+                                        }
                                     )
                                 }
                             }
@@ -317,28 +501,60 @@ fun HomeScreenContent(
                 }
 
                 // API Key Missing State
-                if (uiState.isMissingApiKey) {
+                if (showMissingKey) {
                     item(key = "missing_api_key") {
+                        DisposableEffect(focusCoordinator) {
+                            focusCoordinator?.hasListFallbackAttached = true
+                            onDispose { focusCoordinator?.hasListFallbackAttached = false }
+                        }
                         MissingApiKeyCard(
                             onRetry = onRetryInitial,
+                            retryButtonModifier = Modifier
+                                .then(
+                                    if (focusCoordinator != null) {
+                                        Modifier.focusRequester(focusCoordinator.listFallbackRequester)
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .focusProperties {
+                                    if (adaptiveSpec.useNavigationRail) left = navLeftTarget
+                                    if (adaptiveSpec.showTwoPane) right = rightPaneTarget
+                                },
                             modifier = Modifier.padding(horizontal = horizontalPad, vertical = 12.dp)
                         )
                     }
                 }
 
                 // Error Banner
-                if (uiState.errorMessage != null && !uiState.isMissingApiKey) {
+                if (showErrorBanner) {
                     item(key = "error_banner") {
+                        DisposableEffect(focusCoordinator) {
+                            focusCoordinator?.hasListFallbackAttached = true
+                            onDispose { focusCoordinator?.hasListFallbackAttached = false }
+                        }
                         ErrorBannerCard(
-                            message = uiState.errorMessage,
+                            message = uiState.errorMessage.orEmpty(),
                             onRetry = onRefresh,
+                            retryButtonModifier = Modifier
+                                .then(
+                                    if (focusCoordinator != null) {
+                                        Modifier.focusRequester(focusCoordinator.listFallbackRequester)
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .focusProperties {
+                                    if (adaptiveSpec.useNavigationRail) left = navLeftTarget
+                                    if (adaptiveSpec.showTwoPane) right = rightPaneTarget
+                                },
                             modifier = Modifier.padding(horizontal = horizontalPad, vertical = 10.dp)
                         )
                     }
                 }
 
                 // Initial Loading Indicator
-                if (uiState.isInitialLoading && uiState.videos.isEmpty() && !uiState.isMissingApiKey) {
+                if (showInitialLoading) {
                     item(key = "initial_loading") {
                         Column(
                             modifier = Modifier
@@ -361,7 +577,7 @@ fun HomeScreenContent(
                 }
 
                 // Section Header for Latest Episodes or Search Results
-                if (!uiState.isMissingApiKey && (uiState.displayedVideos.isNotEmpty() || uiState.isSearchActive)) {
+                if (showEpisodesHeader) {
                     item(key = "episodes_header") {
                         SectionTitleRow(
                             title = stringResource(
@@ -386,7 +602,7 @@ fun HomeScreenContent(
                 }
 
                 // Empty Search Results
-                if (uiState.isSearchActive && uiState.displayedVideos.isEmpty() && !uiState.isSearchingRemote && !uiState.isMissingApiKey) {
+                if (showEmptySearch) {
                     item(key = "empty_search") {
                         Column(
                             modifier = Modifier
@@ -417,23 +633,68 @@ fun HomeScreenContent(
                     }
                 }
 
-                // Episode Cards
-                items(
+                // Episode Cards with deterministic D-pad Left/Right/Up/Down routing & scroll-follows-focus
+                itemsIndexed(
                     items = uiState.displayedVideos,
-                    key = { it.videoId }
-                ) { video ->
+                    key = { _, video -> video.videoId }
+                ) { episodeIndex, video ->
+                    val isFirstEpisode = episodeIndex == 0
+                    val isSelectedEpisode = selectedVideoId == video.videoId
+                    val isLastEpisode = episodeIndex == uiState.displayedVideos.lastIndex
+                    val hasLoadMoreBelow = !uiState.isSearchActive && uiState.nextPageToken != null && !uiState.isMissingApiKey
+
+                    if (isFirstEpisode) {
+                        DisposableEffect(focusCoordinator, video.videoId) {
+                            focusCoordinator?.hasFirstItemRequesterAttached = true
+                            onDispose { focusCoordinator?.hasFirstItemRequesterAttached = false }
+                        }
+                    }
+                    if (isSelectedEpisode) {
+                        DisposableEffect(focusCoordinator, video.videoId) {
+                            focusCoordinator?.hasSelectedItemRequesterAttached = true
+                            onDispose { focusCoordinator?.hasSelectedItemRequesterAttached = false }
+                        }
+                    }
+
                     EpisodeCard(
                         video = video,
                         isBookmarked = uiState.bookmarkedIds.contains(video.videoId),
                         progress = uiState.progressMap[video.videoId],
-                        isSelected = adaptiveSpec.showTwoPane && selectedVideoId == video.videoId,
+                        isSelected = adaptiveSpec.showTwoPane && isSelectedEpisode,
                         compactHorizontal = adaptiveSpec.showTwoPane,
+                        onFocused = { scrollLazyItemIntoSafeView(firstEpisodeLazyIndex + episodeIndex) },
                         onClick = { onVideoClick(video.videoId) },
                         onBookmarkClick = { onBookmarkClick(video) },
-                        modifier = Modifier.padding(
-                            horizontal = horizontalPad,
-                            vertical = if (adaptiveSpec.showTwoPane) 6.dp else 8.dp
-                        )
+                        modifier = Modifier
+                            .padding(
+                                horizontal = horizontalPad,
+                                vertical = if (adaptiveSpec.showTwoPane) 6.dp else 8.dp
+                            )
+                            .then(
+                                if (focusCoordinator != null && isFirstEpisode) {
+                                    Modifier.focusRequester(focusCoordinator.firstListItemRequester)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .then(
+                                if (focusCoordinator != null && isSelectedEpisode) {
+                                    Modifier.focusRequester(focusCoordinator.selectedListItemRequester)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .focusProperties {
+                                if (adaptiveSpec.useNavigationRail) {
+                                    left = navLeftTarget
+                                }
+                                if (adaptiveSpec.showTwoPane) {
+                                    right = rightPaneTarget
+                                }
+                                if (isLastEpisode && !hasLoadMoreBelow) {
+                                    down = FocusRequester.Cancel
+                                }
+                            }
                     )
                 }
 
@@ -460,7 +721,20 @@ fun HomeScreenContent(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(adaptiveSpec.minInteractiveSize)
-                                        .adaptiveFocusRing(RoundedCornerShape(14.dp), loadMoreInteraction)
+                                        .adaptiveFocusRing(
+                                            shape = RoundedCornerShape(14.dp),
+                                            interactionSource = loadMoreInteraction,
+                                            onFocused = {
+                                                scrollLazyItemIntoSafeView(
+                                                    firstEpisodeLazyIndex + uiState.displayedVideos.size
+                                                )
+                                            }
+                                        )
+                                        .focusProperties {
+                                            if (adaptiveSpec.useNavigationRail) left = navLeftTarget
+                                            if (adaptiveSpec.showTwoPane) right = rightPaneTarget
+                                            down = FocusRequester.Cancel
+                                        }
                                         .testTag("home_load_more_button")
                                 ) {
                                     Text(
@@ -483,8 +757,8 @@ private fun MidnightStudyHeader(
     isTv: Boolean
 ) {
     val headerHeight = when {
-        isTv -> 112.dp
-        compact -> 118.dp
+        isTv -> 104.dp
+        compact -> 114.dp
         else -> 176.dp
     }
     Box(
