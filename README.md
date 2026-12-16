@@ -24,7 +24,8 @@
    - 資料完全留在使用者裝置本機，**無帳號、無登入、不追蹤、不回傳個人資料**。
 5. **睡前低亮度深色設計**
    - 採用低藍光深曜石底色（`#0E0D0C`）搭配暖燭光琥珀點綴（`#E2AD6C`）與放大行高字體，減少夜間閱讀刺眼感。
-   - 支援響應式排版（手機底部導覽列 / 平板側邊導覽列與左右雙欄播放頁）。
+   - 多裝置響應式排版（Material 3 Adaptive + Window Size Classes）：手機採單欄排版＋底部導覽列；折疊手機（展開）、平板與 Chromebook 使用 `NavigationRail` 與左清單／右播放器雙欄排版。旋轉、折疊／展開或分割畫面調整視窗大小時，保留播放狀態（播放／暫停、播放秒數、睡前定時與清單捲動位置），不中斷收聽。
+   - Android TV 支援遙控器 D-pad 焦點導覽：左欄上下選書、右鍵進右欄播放器控制區、左鍵回清單目前選取的書、章節清單上下移動並以 OK 跳轉、返回鍵逐層退回（章節 → 播放器 → 清單 → 離開 App）；含 TV banner（`app/src/main/res/drawable-xhdpi/tv_banner.png`）與 `AndroidManifest.xml` 的 leanback launcher 宣告（`LEANBACK_LAUNCHER`）。
 
 ---
 
@@ -116,10 +117,16 @@ app/src/main/java/com/example/
 │       ├── ChapterParser.kt               # 說明欄章節時間戳解析器
 │       └── Formatters.kt                  # 繁中觀看數、日期、ISO-8601 時長格式化
 └── ui/
+    ├── adaptive/
+    │   ├── AdaptiveLayoutSpec.kt          # Material 3 Adaptive / Window Size Classes 佈局判定（單欄／雙欄／TV）
+    │   └── DualPaneFocusCoordinator.kt    # 雙欄與 Android TV D-pad 焦點路徑協調
     ├── components/
+    │   ├── AdaptiveFocus.kt               # 鍵盤／滑鼠 hover／TV D-pad 共用焦點樣式與行為
     │   └── EpisodeComponents.kt           # 繼續聽卡片、說書卡片、金鑰提示與錯誤元件
     ├── navigation/
     │   └── ResonTengApp.kt                # Navigation Compose 與響應式導覽列
+    ├── preview/
+    │   └── AdaptivePreviews.kt            # 多裝置（手機／折疊／平板／Chromebook／TV）Compose Preview
     ├── screens/
     │   ├── HomeScreen.kt                  # 首頁（搜尋、下拉更新、繼續聽、最新說書）
     │   ├── BooklistScreen.kt              # 我的書單（本機收藏）
@@ -134,12 +141,18 @@ app/src/main/java/com/example/
         └── PlayerViewModel.kt
 ```
 
+本次多裝置支援新增的檔案亦包含：
+- `app/src/main/res/drawable-xhdpi/tv_banner.png`：Android TV launcher banner
+- `app/src/test/java/com/example/AdaptiveLayoutSpecTest.kt`：Adaptive 佈局判定單元測試
+- `app/src/test/java/com/example/DualPaneFocusCoordinatorTest.kt`：雙欄焦點協調單元測試
+
 ---
 
 ## 維護備忘
 
 - **更換或新增頻道**：修改 `data/remote/YouTubeConfig.kt` 中的 `CHANNEL_ID` 與 `FALLBACK_UPLOADS_PLAYLIST_ID`。
-- **正式上架套件名稱**：上架 Google Play 前，可在 `app/build.gradle.kts` 將 `applicationId` 調整為你的專屬網域（例如 `com.resonteng.audiobook`），並同步更新 Google Cloud Console 的 API 金鑰 Android 限制設定。
+- **正式版與套件名稱**：正式版已上架 Google Play（全球），package／`applicationId` 已固定為 `com.aistudio.resonteng.kxmzqr`，不可更改（Google Cloud Console 的 API 金鑰 Android 限制亦以此套件名稱與簽章 SHA-1 設定）。
+- **Android TV 上架狀態**：Android TV 正式上架尚待 Play Console 裝置類型（Form factors）啟用與審查，目前 TV 版在內部測試驗證中，尚未對 TV 使用者正式發布。
 
 ## 開源授權
 
