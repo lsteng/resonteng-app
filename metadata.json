@@ -1,5 +1,5 @@
 {
-  "name": "ResonTeng 聽書",
+  "name": "R.T.聽書",
   "description": "ResonTeng YouTube 頻道專屬睡前聽書 App，支援章節跳轉、睡前定時、自動續播與本機書單收藏。",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
