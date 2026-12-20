@@ -1,4 +1,4 @@
-# R.T.聽書
+# ResonTeng 聽書
 
 [Google Play](https://play.google.com/store/apps/details?id=com.aistudio.resonteng.kxmzqr) · [GitHub](https://github.com/lsteng/resonteng-app) · [YouTube](https://www.youtube.com/@resonteng) · [MIT License](LICENSE)
 
