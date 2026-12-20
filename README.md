@@ -151,8 +151,7 @@ app/src/main/java/com/example/
 ## 維護備忘
 
 - **更換或新增頻道**：修改 `data/remote/YouTubeConfig.kt` 中的 `CHANNEL_ID` 與 `FALLBACK_UPLOADS_PLAYLIST_ID`。
-- **正式版與套件名稱**：正式版已上架 Google Play（全球），package／`applicationId` 已固定為 `com.aistudio.resonteng.kxmzqr`，不可更改（Google Cloud Console 的 API 金鑰 Android 限制亦以此套件名稱與簽章 SHA-1 設定）。
-- **Android TV 上架狀態**：正式版 0.0.0.6（多裝置雙欄＋Android TV）已於 2026-12-17 啟用 Android TV 裝置類型（Form factors）並送審；2026-12-18 加送 Desktop（Chromebook）截圖、審查重新啟動，目前共 7 項變更審查中。審查通過後，TV 使用者即可在 Play 商店安裝。
+- **套件名稱**：package／`applicationId` 已固定為 `com.aistudio.resonteng.kxmzqr`，不可更改（Google Cloud Console 的 API 金鑰 Android 限制亦以此套件名稱與簽章 SHA-1 設定）。
 
 ## 開源授權
 
