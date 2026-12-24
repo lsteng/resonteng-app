@@ -1,8 +1,8 @@
-# ResonTeng 聽書
+# R.T. 聽書
 
 [Google Play](https://play.google.com/store/apps/details?id=com.aistudio.resonteng.kxmzqr) · [GitHub](https://github.com/lsteng/resonteng-app) · [YouTube](https://www.youtube.com/@resonteng) · [作品入口](https://lsteng.github.io/) · [MIT License](LICENSE)
 
-專為 YouTube 頻道 **[ResonTeng](https://www.youtube.com/@resonteng)** 打造的睡前中文聽書 Android App。以低亮度暖琥珀深色介面、大字排版、章節跳轉、睡前定時與自動續播為核心，設計符合 Google Play 與 YouTube API 服務條款，且完全不收集個人資料、不需登入。
+專為 YouTube 頻道 **[ResonTeng](https://www.youtube.com/@resonteng)** 打造的睡前中文聽書 Android App。以低亮度暖琥珀深色介面、大字排版、章節跳轉、睡前定時與自動續播為核心，設計符合 Google Play 與 YouTube API 服務條款，無須登入、不含廣告（內建 Firebase Analytics 與 Crashlytics 進行使用統計與當機診斷，詳見 [PRIVACY.md](PRIVACY.md)）。
 
 ---
 
@@ -21,7 +21,7 @@
    - 到時自動暫停 YouTube 播放器並儲存精確播放秒數。
 4. **自動續播 & 本機我的書單**
    - 使用 Android **Room** 本機資料庫記錄每支影片的播放秒數與「我的書單」收藏清單。
-   - 資料完全留在使用者裝置本機，**無帳號、無登入、不追蹤、不回傳個人資料**。
+   - 收藏與續播資料完全留在使用者裝置本機，**無帳號、無登入**。
 5. **睡前低亮度深色設計**
    - 採用低藍光深曜石底色（`#0E0D0C`）搭配暖燭光琥珀點綴（`#E2AD6C`）與放大行高字體，減少夜間閱讀刺眼感。
    - 多裝置響應式排版（Material 3 Adaptive + Window Size Classes）：手機採單欄排版＋底部導覽列；折疊手機（展開）、平板與 Chromebook 使用 `NavigationRail` 與左清單／右播放器雙欄排版。旋轉、折疊／展開或分割畫面調整視窗大小時，保留播放狀態（播放／暫停、播放秒數、睡前定時與清單捲動位置），不中斷收聽。
@@ -32,7 +32,7 @@
 ## 政策與合規設計
 
 - **符合 YouTube API 服務條款**：透過官方 YouTube Data API v3 讀取公開中繼資料，並透過官方 YouTube IFrame Player 嵌入播放，畫面保持可見，不提供背景純音訊抽取、不下載或快取任何音訊/視訊檔案。
-- **符合 Google Play 隱私政策**：僅申請基本網路權限（`INTERNET`、`ACCESS_NETWORK_STATE`），不收集、不儲存任何使用者個人識別資料（PII）。
+- **符合 Google Play 隱私與資料安全性揭露**：僅申請基本網路權限（`INTERNET`、`ACCESS_NETWORK_STATE`），不要求註冊登入、不含廣告；整合 **Firebase Analytics** 與 **Firebase Crashlytics** 用於穩定度與體驗改善，會處理裝置識別碼（`Android ID`）、當機紀錄、診斷資料、應用程式互動與依 IP 推估的大概位置，完整說明見 [PRIVACY.md](PRIVACY.md)。
 
 ---
 

@@ -24,7 +24,7 @@
 
     <!-- Booklist -->
     <string name="booklist_title">我的書單</string>
-    <string name="booklist_subtitle">收藏於本機，不收集任何個人資料</string>
+    <string name="booklist_subtitle">收藏僅儲存在本機，無須登入</string>
     <string name="booklist_count_format">共收藏 %1$d 集</string>
     <string name="booklist_empty_title">書單還是空的</string>
     <string name="booklist_empty_hint">在首頁或播放頁點擊書籤圖示，即可把喜歡的說書收進深夜書單，隨時重溫。</string>

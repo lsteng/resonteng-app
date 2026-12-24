@@ -1,7 +1,9 @@
 package com.example
 
+import android.annotation.SuppressLint
 import android.graphics.Color
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -11,6 +13,8 @@ import com.example.data.remote.YouTubeApiService
 import com.example.data.repository.VideoRepository
 import com.example.ui.navigation.ResonTengApp
 import com.example.ui.theme.ResonTengTheme
+import com.google.firebase.analytics.FirebaseAnalytics
+import com.google.firebase.crashlytics.FirebaseCrashlytics
 
 class MainActivity : ComponentActivity() {
 
@@ -25,6 +29,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        initializeFirebaseUserId()
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
@@ -32,6 +37,20 @@ class MainActivity : ComponentActivity() {
         setContent {
             ResonTengTheme {
                 ResonTengApp(repository = repository)
+            }
+        }
+    }
+
+    @SuppressLint("HardwareIds")
+    private fun initializeFirebaseUserId() {
+        runCatching {
+            val androidId = Settings.Secure.getString(
+                contentResolver,
+                Settings.Secure.ANDROID_ID
+            )
+            if (!androidId.isNullOrBlank()) {
+                FirebaseAnalytics.getInstance(applicationContext).setUserId(androidId)
+                FirebaseCrashlytics.getInstance().setUserId(androidId)
             }
         }
     }
