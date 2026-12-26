@@ -141,10 +141,24 @@ app/src/main/java/com/example/
         └── PlayerViewModel.kt
 ```
 
-本次多裝置支援新增的檔案亦包含：
+其他重要資源與測試檔案：
+- `app/google-services.json`：Firebase Analytics／Crashlytics 設定檔（納入版控）
 - `app/src/main/res/drawable-xhdpi/tv_banner.png`：Android TV launcher banner
 - `app/src/test/java/com/example/AdaptiveLayoutSpecTest.kt`：Adaptive 佈局判定單元測試
 - `app/src/test/java/com/example/DualPaneFocusCoordinatorTest.kt`：雙欄焦點協調單元測試
+
+---
+
+## 文件索引
+
+- **[CODING_STYLE.md](CODING_STYLE.md)**：Kotlin／Compose 開發規範、架構分層、Firebase `setUserId` 與版控／文件治理原則
+- **[PRIVACY.md](PRIVACY.md)**：對外公開隱私權政策
+- **專案知識包（`docs/`，Open Knowledge Format）**：
+  - [docs/overview.md](docs/overview.md)：產品總覽與核心功能
+  - [docs/architecture.md](docs/architecture.md)：系統架構、多裝置自適應排版與 Android TV D-pad 焦點設計
+  - [docs/data-sources.md](docs/data-sources.md)：YouTube Data API v3、Room 與 Firebase 資料流說明
+  - [docs/release.md](docs/release.md)：建置、簽章與 Google Play 發布檢核手冊
+  - [docs/privacy.md](docs/privacy.md)：隱私權與 Google Play 資料安全性（Data Safety）對照
 
 ---
 
@@ -152,6 +166,8 @@ app/src/main/java/com/example/
 
 - **更換或新增頻道**：修改 `data/remote/YouTubeConfig.kt` 中的 `CHANNEL_ID` 與 `FALLBACK_UPLOADS_PLAYLIST_ID`。
 - **套件名稱**：package／`applicationId` 已固定為 `com.aistudio.resonteng.kxmzqr`，不可更改（Google Cloud Console 的 API 金鑰 Android 限制亦以此套件名稱與簽章 SHA-1 設定）。
+- **Firebase 設定檔與同步檢查**：`app/google-services.json` 納入版控；若透過 Google AI Studio 同步推送 GitHub，請於推送後確認該檔仍存在，若遭移除須立即還原。
+- **版本與素材治理**：商店宣傳素材不納入 repo；本 README 不記載特定版號或審查狀態，實際版本以 `app/build.gradle.kts` 與 Play Console 為準。
 
 ## 開源授權
 
