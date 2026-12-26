@@ -1,4 +1,4 @@
-# R.T. 聽書
+# R.T. 聽書 [![Android CI](https://github.com/lsteng/resonteng-app/actions/workflows/android.yml/badge.svg)](https://github.com/lsteng/resonteng-app/actions/workflows/android.yml)
 
 [Google Play](https://play.google.com/store/apps/details?id=com.aistudio.resonteng.kxmzqr) · [GitHub](https://github.com/lsteng/resonteng-app) · [YouTube](https://www.youtube.com/@resonteng) · [作品入口](https://lsteng.github.io/) · [MIT License](LICENSE)
 
@@ -174,3 +174,7 @@ app/src/main/java/com/example/
 本專案以 [MIT License](LICENSE) 開源。第三方內容（影片等）之權利歸原權利人所有，不在本授權範圍內。
 
 隱私權政策請見 [PRIVACY.md](PRIVACY.md)。
+
+## google-services.json（本機與 CI）
+
+`app/google-services.json` 不進版控（已列入 `.gitignore`）。Clone 後本機建置需自備該檔，放在 `app/google-services.json`；GitHub Actions CI 則由 repository secret `GOOGLE_SERVICES_JSON_B64`（該檔內容的 Base64）在建置前解碼注入。請勿提交該檔。

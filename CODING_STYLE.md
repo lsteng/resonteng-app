@@ -98,3 +98,7 @@ app/src/main/java/com/example/
 - **README 不寫版本號與審查狀態**：
   - `README.md` 與長期知識文件不記載特定發布版號或 Play Console 審查進度，避免每次送審造成文件失真。
   - 實際版本號以 `app/build.gradle.kts`（`versionCode`／`versionName`）為準；發布紀錄與審查狀態以 Play Console 與 GitHub Releases 為準。
+
+## google-services.json（本機與 CI）
+
+`app/google-services.json` 不進版控（已列入 `.gitignore`）。Clone 後本機建置需自備該檔，放在 `app/google-services.json`；GitHub Actions CI 則由 repository secret `GOOGLE_SERVICES_JSON_B64`（該檔內容的 Base64）在建置前解碼注入。請勿提交該檔。
