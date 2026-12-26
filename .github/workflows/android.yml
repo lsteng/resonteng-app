@@ -22,7 +22,7 @@ jobs:
       - name: Inject google-services.json from secret
         run: |
           echo "${{ secrets.GOOGLE_SERVICES_JSON_B64 }}" | base64 -d > app/google-services.json
-          echo "1037442956925d82e221441ca5d5a1653d9ebc8686866fe8e95d99ac0073a3ae  app/google-services.json" | sha256sum -c -
+          echo "af5b367e1260f209be60030d9f7614d111955472ee59fa68c47ea92d4eea48fe  app/google-services.json" | sha256sum -c -
       - name: Build debug APK
         run: |
           cp -n .env.example .env 2>/dev/null; chmod +x gradlew
