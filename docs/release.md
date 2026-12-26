@@ -46,13 +46,13 @@ cp .env.example .env
 | 項目 | 位置／來源 | 版控狀態 | 說明 |
 | --- | --- | --- | --- |
 | `YOUTUBE_API_KEY` | `.env` 或 AI Studio Secrets | **不進版控** | 編譯期由 Secrets Gradle Plugin 注入 `BuildConfig` |
-| `app/google-services.json` | `app/google-services.json` | **納入版控** | Firebase Analytics / Crashlytics 必要設定檔 |
+| `app/google-services.json` | `app/google-services.json` | **不進版控，CI 由 Secret 注入** | Firebase Analytics / Crashlytics 必要設定檔 |
 | 正式簽章 Keystore | `KEYSTORE_PATH` / `STORE_PASSWORD` / `KEY_PASSWORD` | **不進版控** | 由 `app/build.gradle.kts` `signingConfigs.release` 讀取 |
 | Play 商店宣傳素材 | 本機／Play Console | **不進版控** | 截圖與置頂圖等商店素材不提交進 Git repo |
 
 ### AI Studio 同步 GitHub 後必做檢查
 
-Google AI Studio 執行 GitHub 同步推送時，可能會自動刪除 `app/google-services.json`。每次推送完成後請務必確認 GitHub repo 內的 `app/google-services.json` 仍存在；若遭移除，請立即從 Git 歷史或本地備份還原並重新提交。
+- **AI Studio 同步注意**： 不進版控；AI Studio 工作區原檔保留，CI 由  Secret 注入，請勿重新提交該檔。
 
 ## 3. 版本號與套件名稱規則
 

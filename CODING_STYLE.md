@@ -90,10 +90,10 @@ app/src/main/java/com/example/
 
 ## 6. 版控、AI Studio 同步與文件治理
 
-- **`app/google-services.json` 納入版控**：
-  - `app/google-services.json` **必須留在 Git 版控內**，不可加入 `.gitignore` 或 `app/.gitignore`。
-  - **AI Studio 同步注意事項**：Google AI Studio 同步推送至 GitHub 時可能會自動刪除 `app/google-services.json`；每次同步推送後請立即確認遠端 repo 是否仍存在 `app/google-services.json`，若遺失請馬上從 Git 歷史或本機備份還原。
-- **機密檔案排除**：`.env`、`debug.keystore`、`*.jks` 與正式簽章密碼均不得納入版控。
+- **`app/google-services.json` 不進版控，CI 由 Secret 注入**：
+  - `app/google-services.json` **不進 Git 版控**，已列入 `.gitignore`；CI 由 `GOOGLE_SERVICES_JSON_B64` Secret 注入，本機 clone 後需自備。
+- **AI Studio 同步注意**： 不進版控；AI Studio 工作區原檔保留，CI 由  Secret 注入，請勿重新提交該檔。
+- **機密檔案排除**：`.env`、`debug.keystore`、`*.jks` 與正式簽章密碼均不得不進版控，CI 由 Secret 注入。
 - **商店素材不進 repo**：Google Play 商店截圖（手機／平板／Chromebook／TV）、Feature Graphic 等行銷宣傳素材不提交進 Git repo；僅將 App 實際載入的資源（adaptive launcher icon、`tv_banner.png`、UI 插畫與字型）置於 `app/src/main/res/`。
 - **README 不寫版本號與審查狀態**：
   - `README.md` 與長期知識文件不記載特定發布版號或 Play Console 審查進度，避免每次送審造成文件失真。

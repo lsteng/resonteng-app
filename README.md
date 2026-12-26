@@ -142,7 +142,7 @@ app/src/main/java/com/example/
 ```
 
 其他重要資源與測試檔案：
-- `app/google-services.json`：Firebase Analytics／Crashlytics 設定檔（納入版控）
+- `app/google-services.json`：Firebase Analytics／Crashlytics 設定檔（不進版控，CI 由 Secret 注入）
 - `app/src/main/res/drawable-xhdpi/tv_banner.png`：Android TV launcher banner
 - `app/src/test/java/com/example/AdaptiveLayoutSpecTest.kt`：Adaptive 佈局判定單元測試
 - `app/src/test/java/com/example/DualPaneFocusCoordinatorTest.kt`：雙欄焦點協調單元測試
@@ -166,7 +166,7 @@ app/src/main/java/com/example/
 
 - **更換或新增頻道**：修改 `data/remote/YouTubeConfig.kt` 中的 `CHANNEL_ID` 與 `FALLBACK_UPLOADS_PLAYLIST_ID`。
 - **套件名稱**：package／`applicationId` 已固定為 `com.aistudio.resonteng.kxmzqr`，不可更改（Google Cloud Console 的 API 金鑰 Android 限制亦以此套件名稱與簽章 SHA-1 設定）。
-- **Firebase 設定檔與同步檢查**：`app/google-services.json` 納入版控；若透過 Google AI Studio 同步推送 GitHub，請於推送後確認該檔仍存在，若遭移除須立即還原。
+- **AI Studio 同步注意**： 不進版控；AI Studio 工作區原檔保留，CI 由  Secret 注入，請勿重新提交該檔。
 - **版本與素材治理**：商店宣傳素材不納入 repo；本 README 不記載特定版號或審查狀態，實際版本以 `app/build.gradle.kts` 與 Play Console 為準。
 
 ## 開源授權

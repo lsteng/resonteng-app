@@ -50,7 +50,7 @@ related:
 
 ## 4. Firebase Analytics 與 Crashlytics（遙測與當機診斷）
 
-- **設定檔**：`app/google-services.json`（對應 Firebase 專案 `audiobookapp-4cf4b`、套件 `com.aistudio.resonteng.kxmzqr`，納入 Git 版控）。
+- **設定檔**：`app/google-services.json`（對應 Firebase 專案 `audiobookapp-4cf4b`、套件 `com.aistudio.resonteng.kxmzqr`，不進版控，CI 由 Secret 注入）。
 - **初始化與使用者識別**：
   - 由 Google Services 外掛自動初始化 Firebase SDK。
   - `MainActivity.onCreate()` 透過 `runCatching` 讀取 `Settings.Secure.ANDROID_ID` **原始值**（不進行雜湊），分別設定至 `FirebaseAnalytics.setUserId(...)` 與 `FirebaseCrashlytics.setUserId(...)`。
